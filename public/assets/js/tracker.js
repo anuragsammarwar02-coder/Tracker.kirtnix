@@ -214,12 +214,16 @@
             targetWebUrl = res.web_url;
           }
 
-          var ctas = document.querySelectorAll('[data-kx-cta], a[href*="t.me"], .kx-cta-button, .telegram-join-btn');
-          for (var i = 0; i < ctas.length; i++) {
-            ctas[i].classList.remove('kx-loading', 'opacity-50', 'pointer-events-none');
-            if (targetDeepLink && ctas[i].tagName === 'A') {
-              ctas[i].setAttribute('data-deep-link', targetDeepLink);
-              ctas[i].setAttribute('data-web-url', targetWebUrl);
+          var rawCtas = document.querySelectorAll('[data-kx-cta], a[href*="t.me"], .kx-cta-button, .telegram-join-btn');
+          for (var i = 0; i < rawCtas.length; i++) {
+            var ctaEl = rawCtas[i];
+            var isExplicit = ctaEl.hasAttribute('data-kx-cta') || ctaEl.classList.contains('kx-cta-button') || ctaEl.classList.contains('telegram-join-btn');
+            if (ctaEl.hasAttribute('data-kx-ignore') || (ctaEl.closest && ctaEl.closest('[data-kx-ignore]'))) continue;
+            if (!isExplicit && ctaEl.closest && ctaEl.closest('footer')) continue;
+            ctaEl.classList.remove('kx-loading', 'opacity-50', 'pointer-events-none');
+            if (targetDeepLink && ctaEl.tagName === 'A') {
+              ctaEl.setAttribute('data-deep-link', targetDeepLink);
+              ctaEl.setAttribute('data-web-url', targetWebUrl);
             }
           }
         } catch(e) {}
@@ -286,11 +290,15 @@
   function bindCtaClicks() {
     var ctaElements = document.querySelectorAll('[data-kx-cta], a[href*="t.me"], .kx-cta-button, .telegram-join-btn');
     for (var i = 0; i < ctaElements.length; i++) {
+      var ctaEl = ctaElements[i];
+      var isExplicit = ctaEl.hasAttribute('data-kx-cta') || ctaEl.classList.contains('kx-cta-button') || ctaEl.classList.contains('telegram-join-btn');
+      if (ctaEl.hasAttribute('data-kx-ignore') || (ctaEl.closest && ctaEl.closest('[data-kx-ignore]'))) continue;
+      if (!isExplicit && ctaEl.closest && ctaEl.closest('footer')) continue;
       (function(el) {
         el.addEventListener('click', function(e) {
           handleCtaClick(e, el);
         });
-      })(ctaElements[i]);
+      })(ctaEl);
     }
   }
 

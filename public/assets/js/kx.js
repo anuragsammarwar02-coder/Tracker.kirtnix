@@ -193,10 +193,32 @@
     xhr.send(JSON.stringify(payload));
   }
 
+  function isExplicitCta(el) {
+    return el.hasAttribute('data-kx-cta') ||
+      el.hasAttribute('data-cta') ||
+      el.classList.contains('kx-cta-button') ||
+      el.classList.contains('telegram-join-btn') ||
+      el.id === 'btn-join-telegram' ||
+      el.id === 'btn-join-telegram-alt';
+  }
+
   function getCtaElements() {
-    return document.querySelectorAll(
+    var nodes = document.querySelectorAll(
       '[data-kx-cta], [data-kx-cta="1"], [data-cta], a[href*="t.me"], button[data-kx-cta], .kx-cta-button, .telegram-join-btn, #btn-join-telegram, #btn-join-telegram-alt'
     );
+    var filtered = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.hasAttribute('data-kx-ignore') || (el.closest && el.closest('[data-kx-ignore]'))) {
+        continue;
+      }
+      // Never hijack manual agency/branding links inside <footer> unless explicitly marked as a CTA
+      if (!isExplicitCta(el) && el.closest && el.closest('footer')) {
+        continue;
+      }
+      filtered.push(el);
+    }
+    return filtered;
   }
 
   function applyInviteToCtas(webUrl, deepLink) {

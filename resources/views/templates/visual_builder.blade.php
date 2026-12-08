@@ -422,7 +422,13 @@
           @if(!empty($block['managed_by']))
             <div class="text-xs font-semibold {{ $isLight ? 'text-slate-600' : 'text-slate-400' }}">
               @if(!empty($block['managed_by_url']))
-                <a href="{{ $block['managed_by_url'] }}" target="_blank" rel="noopener noreferrer" class="hover:underline hover:text-blue-400 transition inline-flex items-center gap-1.5">
+                @php
+                  $managedByUrl = trim((string) $block['managed_by_url']);
+                  if ($managedByUrl !== '' && !preg_match('~^(https?://|tg://|mailto:|tel:|/|#)~i', $managedByUrl)) {
+                      $managedByUrl = 'https://' . ltrim($managedByUrl, '/');
+                  }
+                @endphp
+                <a href="{{ $managedByUrl }}" target="_blank" rel="noopener noreferrer" data-kx-ignore="1" class="hover:underline hover:text-blue-400 transition inline-flex items-center gap-1.5">
                   {{ e($block['managed_by']) }}
                 </a>
               @else

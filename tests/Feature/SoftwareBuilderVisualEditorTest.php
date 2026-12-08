@@ -859,4 +859,47 @@ class SoftwareBuilderVisualEditorTest extends TestCase
         $builderRes->assertSee('Mini Avatar / Logo URL (optional)');
         $builderRes->assertSee('Show Mini Avatar', false);
     }
+
+    public function test_footer_agency_telegram_link_is_protected_from_cta_invite_override(): void
+    {
+        $blocks = [
+            [
+                'id' => 'hero_1',
+                'type' => 'hero',
+                'heading' => 'Gujarati Trader Community',
+                'button_text' => 'Join Free on Telegram',
+            ],
+            [
+                'id' => 'footer_1',
+                'type' => 'footer',
+                'managed_by' => '✈ Ads managed by AKGrowthX Media',
+                'managed_by_url' => 'https://t.me/akgrowthxmedia',
+                'hide_links' => true,
+            ],
+        ];
+
+        $page = LandingPage::create([
+            'client_id' => $this->client->id,
+            'campaign_id' => $this->campaign->id,
+            'title' => 'Footer Agency Link Test',
+            'slug' => 'footer-agency-link-test',
+            'template_type' => 'visual_builder',
+            'theme' => 'midnight_blue',
+            'brand_name' => 'Gujarati Trader',
+            'telegram_destination' => 'https://t.me/+ChannelInvite12345',
+            'blocks_json' => $blocks,
+            'is_active' => true,
+        ]);
+
+        $response = $this->get(route('public.landing_page', $page->slug));
+        $response->assertStatus(200);
+        $response->assertSee('href="https://t.me/akgrowthxmedia"', false);
+        $response->assertSee('data-kx-ignore="1"', false);
+
+        // Verify kx.js ignores data-kx-ignore and non-CTA footer links
+        $kxRes = $this->get('/api/public/kx.js?lp=' . $page->slug);
+        $kxRes->assertStatus(200);
+        $kxRes->assertSee('data-kx-ignore', false);
+        $kxRes->assertSee("el.closest('footer')", false);
+    }
 }
