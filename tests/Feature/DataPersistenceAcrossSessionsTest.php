@@ -382,5 +382,58 @@ class DataPersistenceAcrossSessionsTest extends TestCase
 
         $this->assertEquals('sqlite', config('database.default'));
     }
+
+    /**
+     * TEST 10: Owner can restore legacy domain database from clients page, non-owner is blocked.
+     */
+    public function test_owner_can_restore_legacy_domain_database(): void
+    {
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'kx_restore_' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $sourceDb = $tmpDir . DIRECTORY_SEPARATOR . 'legacy.sqlite';
+        $destDb = $tmpDir . DIRECTORY_SEPARATOR . 'dest.sqlite';
+
+        file_put_contents($sourceDb, str_repeat('SQLITE_LEGACY_PAYLOAD_', 10));
+        file_put_contents($destDb, 'OLD_EMPTY');
+
+        putenv("LEGACY_DOMAIN_SQLITE_PATH={$sourceDb}");
+        $origSqlitePath = config('database.connections.sqlite.database');
+
+        try {
+            // Non-owner analyst is forbidden
+            $analyst = User::create([
+                'name' => 'Analyst User',
+                'email' => 'analyst_restore@kirtnix.in',
+                'password' => \Illuminate\Support\Facades\Hash::make('Secret123!'),
+                'role' => 'analyst',
+                'status' => 'active',
+            ]);
+            $this->actingAs($analyst)
+                ->post(route('clients.restore_legacy_db'))
+                ->assertStatus(403);
+
+            // Simulate clean baseline DB (<= 1 client and 0 bots) so owner sees the restore banner on /clients
+            Client::query()->delete();
+            \App\Models\TelegramBot::query()->delete();
+            $this->actingAs($this->admin)
+                ->get(route('clients.index'))
+                ->assertStatus(200)
+                ->assertSee('Restore All Clients');
+
+            // Point destination sqlite path to temp file for safe copy verification
+            config()->set('database.connections.sqlite.database', $destDb);
+            $this->actingAs($this->admin)
+                ->post(route('clients.restore_legacy_db'))
+                ->assertRedirect(route('clients.index'));
+
+            $this->assertEquals(file_get_contents($sourceDb), file_get_contents($destDb));
+        } finally {
+            putenv('LEGACY_DOMAIN_SQLITE_PATH');
+            config()->set('database.connections.sqlite.database', $origSqlitePath);
+            @unlink($sourceDb);
+            @unlink($destDb);
+            @rmdir($tmpDir);
+        }
+    }
 }
 

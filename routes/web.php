@@ -588,6 +588,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/share/analytics/{slug}', [AnalyticsController::class, 'detail'])->name('public.analytics.share');
 
     // 3. Clients Management
+    Route::post('/clients/restore-legacy-db', [ClientController::class, 'restoreLegacyDatabase'])->name('clients.restore_legacy_db');
     Route::post('/clients/{client}/assign-ad-account', [ClientController::class, 'assignAdAccount'])->name('clients.assign_ad_account');
     Route::resource('clients', ClientController::class);
 

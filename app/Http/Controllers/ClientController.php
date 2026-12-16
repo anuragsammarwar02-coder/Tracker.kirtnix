@@ -46,7 +46,114 @@ class ClientController extends Controller
         $hasGlobalMetaConnection = MetaConnection::where('status', 'active')->exists();
         $categories = Client::categories();
 
-        return view('clients.index', compact('clients', 'availableAdAccounts', 'hasGlobalMetaConnection', 'categories'));
+        $legacyDbCandidate = null;
+        if (
+            auth()->user()?->role === 'owner' &&
+            Client::count() <= 1 &&
+            \App\Models\TelegramBot::count() === 0
+        ) {
+            $candidatePath = $this->resolveLegacyDomainDatabasePath();
+            if ($candidatePath) {
+                $legacyDbCandidate = [
+                    'path' => $candidatePath,
+                    'size_gb' => round(@filesize($candidatePath) / (1024 * 1024 * 1024), 2),
+                ];
+            }
+        }
+
+        return view('clients.index', compact('clients', 'availableAdAccounts', 'hasGlobalMetaConnection', 'categories', 'legacyDbCandidate'));
+    }
+
+    /**
+     * Safely restore the SQLite database from the previous tracker.kirtnix.in domain folder.
+     */
+    public function restoreLegacyDatabase(Request $request)
+    {
+        abort_unless(auth()->user()?->role === 'owner', 403);
+
+        $sourceDb = $this->resolveLegacyDomainDatabasePath();
+        if (!$sourceDb) {
+            return redirect()->route('clients.index')
+                ->with('error', 'Legacy tracker.kirtnix.in database file was not found on this server.');
+        }
+
+        $destDb = (string) config('database.connections.sqlite.database');
+        if (empty($destDb) || $destDb === ':memory:') {
+            return redirect()->route('clients.index')
+                ->with('error', 'Active SQLite database path is not configured for file restoration.');
+        }
+
+        $srcSize = (int) @filesize($sourceDb);
+        $destDir = dirname($destDb);
+        if (!is_dir($destDir)) {
+            @mkdir($destDir, 0775, true);
+        }
+
+        $freeSpace = @disk_free_space($destDir);
+        if ($freeSpace !== false && $freeSpace < ($srcSize + 104857600)) {
+            $freeGb = round($freeSpace / (1024 * 1024 * 1024), 2);
+            $needGb = round(($srcSize + 104857600) / (1024 * 1024 * 1024), 2);
+            return redirect()->route('clients.index')
+                ->with('error', "Not enough free disk space to copy database ({$freeGb} GB free, {$needGb} GB needed). Please move it via Hostinger File Manager or SSH.");
+        }
+
+        @set_time_limit(0);
+        @ignore_user_abort(true);
+
+        $tempDb = $destDb . '.importing';
+        if (!@copy($sourceDb, $tempDb) || (int) @filesize($tempDb) !== $srcSize) {
+            @unlink($tempDb);
+            return redirect()->route('clients.index')
+                ->with('error', 'Failed to copy legacy database file cleanly. Please copy it manually in Hostinger File Manager.');
+        }
+
+        @chmod($tempDb, 0664);
+
+        foreach (['-wal', '-shm'] as $suffix) {
+            if (@file_exists($sourceDb . $suffix) && @filesize($sourceDb . $suffix) > 0) {
+                @copy($sourceDb . $suffix, $destDb . $suffix);
+                @chmod($destDb . $suffix, 0664);
+            } elseif (@file_exists($destDb . $suffix)) {
+                @unlink($destDb . $suffix);
+            }
+        }
+
+        if (DB::transactionLevel() === 0) {
+            DB::disconnect('sqlite');
+        }
+
+        if (!@rename($tempDb, $destDb)) {
+            @unlink($tempDb);
+            return redirect()->route('clients.index')
+                ->with('error', 'Could not replace destination database file. Check folder permissions.');
+        }
+
+        @chmod($destDb, 0664);
+        \Illuminate\Support\Facades\Cache::flush();
+
+        return redirect()->route('clients.index')
+            ->with('success', 'Purana database successfully restore ho gaya! Sabhi clients, landing pages aur Telegram bots wapas aa gaye hain.');
+    }
+
+    protected function resolveLegacyDomainDatabasePath(): ?string
+    {
+        $envOverride = env('LEGACY_DOMAIN_SQLITE_PATH');
+        if (!empty($envOverride) && @file_exists($envOverride) && @filesize($envOverride) > 0) {
+            return $envOverride;
+        }
+
+        if (DIRECTORY_SEPARATOR !== '/' || (!str_contains(base_path(), 'public_html') && !str_contains(base_path(), 'domains'))) {
+            return null;
+        }
+
+        $candidate = dirname(dirname(base_path())) . '/tracker.kirtnix.in/data/database.sqlite';
+        $currentDb = (string) config('database.connections.sqlite.database');
+
+        if ($candidate !== $currentDb && @file_exists($candidate) && @filesize($candidate) > 1000000) {
+            return $candidate;
+        }
+
+        return null;
     }
 
     public function create()

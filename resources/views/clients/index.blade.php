@@ -19,6 +19,27 @@
     </button>
   </div>
 
+  @if(!empty($legacyDbCandidate))
+  <div class="card" style="padding: 16px 20px; margin-bottom: 20px; border: 1.5px solid #FACC15; background: linear-gradient(90deg, rgba(250, 204, 21, 0.12), rgba(250, 204, 21, 0.03));">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+      <div>
+        <div style="font-size: 14px; font-weight: 800; color: var(--text-main);">
+          ⚡ Purana <code>tracker.kirtnix.in</code> Database Detect Hua Hai ({{ $legacyDbCandidate['size_gb'] }} GB)
+        </div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+          Aapke purane saare clients, landing pages, Meta connections aur Telegram bots server par safe maujood hain. Wapas laane ke liye button par click karein.
+        </div>
+      </div>
+      <form method="POST" action="{{ route('clients.restore_legacy_db') }}" onsubmit="var btn = this.querySelector('button[type=submit]'); btn.disabled = true; btn.innerText = 'Restoring Data... Please wait (10-30s)...';">
+        @csrf
+        <button type="submit" class="btn btn-primary" style="font-weight: 700;">
+          ⚡ Restore All Clients &amp; Data
+        </button>
+      </form>
+    </div>
+  </div>
+  @endif
+
   <!-- Search Bar & Filters -->
   <div class="card" style="padding: 12px 16px; margin-bottom: 20px;">
     <form method="GET" action="{{ route('clients.index') }}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
