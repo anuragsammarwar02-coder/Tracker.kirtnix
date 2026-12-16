@@ -443,4 +443,34 @@ class TelegramChannelDiscoveryTest extends TestCase
         $response->assertSee('Akgrowthxtracker_bot');
         $response->assertSee('Writing Work Home Jobs');
     }
+
+    public function test_reconnect_updates_stale_webhook_url_to_current_domain(): void
+    {
+        $bot = TelegramBot::first();
+        $this->assertNotNull($bot);
+
+        // Simulate database restored from suspended domain tracker.kirtnix.in
+        $bot->update([
+            'webhook_url' => 'https://tracker.kirtnix.in/api/telegram/webhook/' . $bot->webhook_secret,
+        ]);
+
+        $capturedWebhookUrl = null;
+        \Illuminate\Support\Facades\Http::fake([
+            'https://api.telegram.org/bot*/setWebhook' => function ($request) use (&$capturedWebhookUrl) {
+                $capturedWebhookUrl = $request['url'] ?? null;
+                return \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => true], 200);
+            },
+        ]);
+
+        $user = \App\Models\User::first();
+        $expectedUrl = url('/api/telegram/webhook/' . $bot->webhook_secret);
+
+        $response = $this->actingAs($user)->post(route('telegram.sync', $bot));
+        $response->assertRedirect();
+        $response->assertSessionHas('success');
+
+        $this->assertEquals($expectedUrl, $capturedWebhookUrl);
+        $this->assertEquals($expectedUrl, $bot->fresh()->webhook_url);
+        $this->assertStringNotContainsString('tracker.kirtnix.in', $bot->fresh()->webhook_url);
+    }
 }

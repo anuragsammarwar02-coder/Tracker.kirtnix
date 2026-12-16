@@ -110,9 +110,12 @@
                     </div>
 
                     <!-- Webhook URL Box -->
+                    @php
+                        $liveWebhookUrl = url('/api/telegram/webhook/' . $bot->webhook_secret);
+                    @endphp
                     <div class="mt-3 bg-slate-50 dark:bg-slate-800/60 rounded-lg p-2 flex items-center justify-between border border-slate-200/70 dark:border-slate-700 text-[11px]">
-                        <span class="text-slate-500 dark:text-slate-400 font-mono truncate mr-2">{{ $bot->webhook_url ?? url('/api/telegram/webhook/' . $bot->webhook_secret) }}</span>
-                        <button @click="copyWebhook('{{ $bot->webhook_url ?? url('/api/telegram/webhook/' . $bot->webhook_secret) }}')" class="text-slate-600 dark:text-slate-300 hover:text-slate-900 font-semibold p-1 rounded hover:bg-slate-200/60 dark:hover:bg-slate-700" title="Copy Webhook">
+                        <span class="text-slate-500 dark:text-slate-400 font-mono truncate mr-2">{{ $liveWebhookUrl }}</span>
+                        <button @click="copyWebhook('{{ $liveWebhookUrl }}')" class="text-slate-600 dark:text-slate-300 hover:text-slate-900 font-semibold p-1 rounded hover:bg-slate-200/60 dark:hover:bg-slate-700" title="Copy Webhook">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
                         </button>
                     </div>

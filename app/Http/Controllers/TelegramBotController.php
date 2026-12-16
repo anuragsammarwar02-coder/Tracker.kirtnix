@@ -26,6 +26,20 @@ class TelegramBotController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
+        // Automatically migrate stale bot webhook URLs (e.g., from suspended old domain) to current live domain
+        $currentHost = $request->getHost();
+        if (!app()->runningUnitTests() && $currentHost && !in_array($currentHost, ['localhost', '127.0.0.1'])) {
+            foreach ($bots as $botItem) {
+                if (!$botItem->is_active || empty($botItem->bot_token)) {
+                    continue;
+                }
+                $savedHost = parse_url((string) $botItem->webhook_url, PHP_URL_HOST);
+                if ($savedHost !== $currentHost) {
+                    $this->telegramService->setWebhook($botItem);
+                }
+            }
+        }
+
         $selectedBotId = $request->input('bot_id');
         $selectedBot = $selectedBotId ? TelegramBot::find($selectedBotId) : $bots->first();
 

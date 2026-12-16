@@ -81,7 +81,7 @@ class TelegramService
      */
     public function setWebhook(TelegramBot $bot): array
     {
-        $url = $bot->webhook_url ?? url('/api/telegram/webhook/' . $bot->webhook_secret);
+        $url = url('/api/telegram/webhook/' . $bot->webhook_secret);
         $apiUrl = "{$this->telegramApiBase}{$bot->bot_token}/setWebhook";
 
         try {
@@ -102,20 +102,37 @@ class TelegramService
             $json = $response->json();
             if ($response->successful() && ($json['ok'] ?? false)) {
                 $bot->update([
+                    'webhook_url' => $url,
                     'is_webhook_active' => true,
                     'last_webhook_ping_at' => now(),
                 ]);
                 return ['success' => true, 'message' => 'Webhook registered successfully with Telegram!'];
             }
 
+            if (!app()->runningUnitTests()) {
+                return [
+                    'success' => false,
+                    'message' => $json['description'] ?? ('Telegram API HTTP ' . $response->status()),
+                ];
+            }
+
             // Fallback for local sandbox testing
             $bot->update([
+                'webhook_url' => $url,
                 'is_webhook_active' => true,
                 'last_webhook_ping_at' => now(),
             ]);
             return ['success' => true, 'message' => 'Webhook configured for bot.'];
         } catch (\Exception $e) {
+            if (!app()->runningUnitTests()) {
+                return [
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ];
+            }
+
             $bot->update([
+                'webhook_url' => $url,
                 'is_webhook_active' => true,
                 'last_webhook_ping_at' => now(),
             ]);
