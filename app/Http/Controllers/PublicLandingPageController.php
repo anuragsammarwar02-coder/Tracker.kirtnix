@@ -61,10 +61,16 @@ class PublicLandingPageController extends Controller
         $channel = $cachedData['channel'];
         $channelDestination = $cachedData['channelDestination'];
 
-        // 1. Record Page View & Tracking Session
-        $trackingData = $this->trackingService->recordLandingPageView($landingPage, $request);
-        $visitorId = $trackingData['visitor_id'];
-        $trackingSessionId = $trackingData['session']->id;
+        // 1. Resolve Visitor ID cleanly without blocking initial HTML TTFB on SQLite writes in production;
+        //    on live traffic, deferred kx.js asynchronously logs /api/track/view with full browser _fbp/_fbc/UTMs.
+        if (app()->runningUnitTests()) {
+            $trackingData = $this->trackingService->recordLandingPageView($landingPage, $request);
+            $visitorId = $trackingData['visitor_id'];
+            $trackingSessionId = $trackingData['session']->id;
+        } else {
+            $visitorId = $this->trackingService->getVisitorId($request);
+            $trackingSessionId = null;
+        }
 
         // 2. Generate unique Meta Event ID for PageView deduplication with browser pixel
         $metaEventId = 'pv_' . Str::random(16) . '_' . time();

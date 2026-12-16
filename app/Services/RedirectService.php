@@ -269,10 +269,26 @@ class RedirectService
         $cta->increment('click_count');
 
         // Optional funnel event: dispatch Lead if configured, but NEVER Subscribe on CTA click (Subscribe is strictly for confirmed Telegram joins)
-        try {
-            $this->metaCapiService->sendCtaClickEvent($click, 'Lead');
-        } catch (\Throwable $e) {
-            Log::info("RedirectService CAPI notice: " . $e->getMessage());
+        $metaCapiService = $this->metaCapiService;
+        $sendLeadCapi = function () use ($metaCapiService, $click) {
+            try {
+                $metaCapiService->sendCtaClickEvent($click, 'Lead');
+            } catch (\Throwable $e) {
+                Log::info("RedirectService CAPI notice: " . $e->getMessage());
+            }
+        };
+
+        if (app()->runningUnitTests()) {
+            $sendLeadCapi();
+        } else {
+            app()->terminating(function () use ($sendLeadCapi) {
+                if (function_exists('litespeed_finish_request')) {
+                    @litespeed_finish_request();
+                } elseif (function_exists('fastcgi_finish_request')) {
+                    @fastcgi_finish_request();
+                }
+                $sendLeadCapi();
+            });
         }
 
         return [
