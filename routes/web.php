@@ -38,6 +38,7 @@ Route::get('/healthz', function () {
                 \Illuminate\Support\Facades\Artisan::call('route:clear');
                 \Illuminate\Support\Facades\Artisan::call('config:clear');
                 \Illuminate\Support\Facades\Artisan::call('view:clear');
+                \Illuminate\Support\Facades\Artisan::call('view:cache');
                 \Illuminate\Support\Facades\Cache::flush();
                 if (function_exists('opcache_reset')) {
                     @opcache_reset();
@@ -486,12 +487,17 @@ Route::get('/analytics/detail/{slug}/live-metrics', [AnalyticsController::class,
 | Public Tracking & Landing Page Engine
 |--------------------------------------------------------------------------
 */
-// High-Speed CTA Click Interception & Direct Telegram Redirect
-Route::get('/go/{token}', [CtaRedirectController::class, 'redirect'])->name('public.cta_redirect');
-Route::get('/cta/{token}', [CtaRedirectController::class, 'redirect']);
+// High-Speed CTA Click Interception & Direct Telegram Redirect (stateless for public ad traffic)
+Route::get('/go/{token}', [CtaRedirectController::class, 'redirect'])
+    ->name('public.cta_redirect')
+    ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
+Route::get('/cta/{token}', [CtaRedirectController::class, 'redirect'])
+    ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
-// Dynamic Public Landing Pages
-Route::get('/lp/{slug}', [PublicLandingPageController::class, 'show'])->name('public.landing_page');
+// Dynamic Public Landing Pages (stateless session bypass eliminates SQLite session write lock on every ad click)
+Route::get('/lp/{slug}', [PublicLandingPageController::class, 'show'])
+    ->name('public.landing_page')
+    ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
 // Standalone kx.js Dynamic Script for external/embedded landing pages (Vercel / Netlify / Custom)
 Route::get('/api/public/kx.js', function (\Illuminate\Http\Request $request) {
@@ -531,7 +537,7 @@ Route::get('/api/public/kx.js', function (\Illuminate\Http\Request $request) {
     };
 
     $meta = !app()->runningUnitTests()
-        ? \Illuminate\Support\Facades\Cache::remember('kx_js_meta_' . md5((string) $slug . '|' . (string) $explicitPixel), 120, $resolveMeta)
+        ? \Illuminate\Support\Facades\Cache::store('file')->remember('kx_js_meta_' . md5((string) $slug . '|' . (string) $explicitPixel), 300, $resolveMeta)
         : $resolveMeta();
 
     $js = file_get_contents(public_path('assets/js/kx.js'));
@@ -546,10 +552,10 @@ Route::get('/api/public/kx.js', function (\Illuminate\Http\Request $request) {
 
     return response($configHeader . "\n" . $js, 200, [
         'Content-Type' => 'application/javascript',
-        'Cache-Control' => 'public, max-age=120, stale-while-revalidate=300',
+        'Cache-Control' => 'public, max-age=300, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin' => '*',
     ]);
-});
+})->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class, \Illuminate\Cookie\Middleware\EncryptCookies::class, \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class]);
 
 // Session Keepalive to prevent 419 Page Expired
 Route::get('/session-keepalive', function () {

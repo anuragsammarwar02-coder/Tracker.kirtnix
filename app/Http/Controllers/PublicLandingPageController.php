@@ -54,7 +54,7 @@ class PublicLandingPageController extends Controller
         };
 
         $cachedData = !app()->runningUnitTests()
-            ? \Illuminate\Support\Facades\Cache::remember('lp_pub_render_' . md5($slug), 30, $loadPageData)
+            ? \Illuminate\Support\Facades\Cache::store('file')->remember('lp_pub_render_' . md5($slug), 60, $loadPageData)
             : $loadPageData();
 
         $landingPage = $cachedData['landingPage'];

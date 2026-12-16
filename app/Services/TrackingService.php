@@ -135,7 +135,7 @@ class TrackingService
 
         if (!$campaignId && $utmCampaign) {
             $cacheKey = 'trk_camp_utm_' . ($clientId ?: '0') . '_' . ($adAccountId ?: '0') . '_' . md5((string) $utmCampaign);
-            $cachedCampaignId = !app()->runningUnitTests() ? \Illuminate\Support\Facades\Cache::get($cacheKey) : null;
+            $cachedCampaignId = !app()->runningUnitTests() ? \Illuminate\Support\Facades\Cache::store('file')->get($cacheKey) : null;
             if ($cachedCampaignId) {
                 $campaignId = (int) $cachedCampaignId;
             } else {
@@ -158,7 +158,7 @@ class TrackingService
                 if ($matchedCamp) {
                     $campaignId = $matchedCamp->id;
                     if (!app()->runningUnitTests()) {
-                        \Illuminate\Support\Facades\Cache::put($cacheKey, $campaignId, 300);
+                        \Illuminate\Support\Facades\Cache::store('file')->put($cacheKey, $campaignId, 300);
                     }
                 }
             }
