@@ -154,14 +154,11 @@
   })() : getVisitorId();
   var urlParams = getUrlParams();
   var trackingSessionId = (window.__KX_CONFIG__ && window.__KX_CONFIG__.session_id) ? window.__KX_CONFIG__.session_id : null;
-  var targetDeepLink = null;
-  var targetWebUrl = null;
+  var targetDeepLink = (window.__KX_CONFIG__ && window.__KX_CONFIG__.deep_link) ? window.__KX_CONFIG__.deep_link : null;
+  var targetWebUrl = (window.__KX_CONFIG__ && window.__KX_CONFIG__.web_url) ? window.__KX_CONFIG__.web_url : null;
 
-  function trackPageView(callback) {
-    var slug = scriptSlug || window.location.pathname.replace(/^\/lp\//, '').replace(/^\//, '') || 'default';
-    var payload = {
-      slug: slug,
-      visitor_id: visitorId,
+  function buildAttributionFields() {
+    return {
       referrer: document.referrer || '',
       url: window.location.href,
       utm_source: urlParams.utm_source || (urlParams.fbclid ? 'meta' : 'direct'),
@@ -175,6 +172,13 @@
       fbp: getCookie('_fbp') || null,
       client_kx: scriptClient
     };
+  }
+
+  function trackPageView(callback) {
+    var slug = scriptSlug || window.location.pathname.replace(/^\/lp\//, '').replace(/^\//, '') || 'default';
+    var payload = buildAttributionFields();
+    payload.slug = slug;
+    payload.visitor_id = visitorId;
 
     var xhr = new XMLHttpRequest();
     xhr.open('POST', baseUrl + '/api/track/view', true);
@@ -255,6 +259,14 @@
       visitor_id: visitorId,
       session_id: trackingSessionId
     };
+    if (!trackingSessionId || (window.__KX_CONFIG__ && window.__KX_CONFIG__.combined_invite)) {
+      var attr = buildAttributionFields();
+      for (var k in attr) {
+        if (Object.prototype.hasOwnProperty.call(attr, k)) {
+          payload[k] = attr[k];
+        }
+      }
+    }
 
     var xhr = new XMLHttpRequest();
     xhr.open('POST', baseUrl + '/api/track/invite', true);
@@ -264,6 +276,10 @@
         if (xhr.status === 200) {
           try {
             var res = JSON.parse(xhr.responseText);
+            if (res.session_id) {
+              trackingSessionId = res.session_id;
+              window._kx_session_id = trackingSessionId;
+            }
             if (res.deep_link) {
               targetDeepLink = res.deep_link;
             }
@@ -326,8 +342,9 @@
       destination_url: webUrl,
       event_id: clickEventId,
       button_text: el.innerText ? el.innerText.trim() : 'Join Telegram',
-      utm_source: urlParams.utm_source || 'direct',
-      utm_campaign: urlParams.utm_campaign || ''
+      utm_source: urlParams.utm_source || (urlParams.fbclid ? 'meta' : 'direct'),
+      utm_campaign: urlParams.utm_campaign || '',
+      fbclid: urlParams.fbclid || ''
     };
 
     var payloadStr = JSON.stringify(clickPayload);
@@ -393,8 +410,16 @@
   }
 
   function init() {
-    if (window.__KX_CONFIG__ && window.__KX_CONFIG__.skip_initial_view && trackingSessionId) {
+    var cfg = window.__KX_CONFIG__ || {};
+    if (cfg.skip_invite_fetch && targetWebUrl) {
+      if (trackingSessionId) {
+        window._kx_session_id = trackingSessionId;
+      }
+      applyInviteToCtas(targetWebUrl, targetDeepLink);
+    } else if (cfg.skip_initial_view && trackingSessionId) {
       window._kx_session_id = trackingSessionId;
+      requestUniqueInvite();
+    } else if (cfg.combined_invite) {
       requestUniqueInvite();
     } else {
       trackPageView(function() {

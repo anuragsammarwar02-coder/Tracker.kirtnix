@@ -167,6 +167,7 @@ class TrackingApiController extends Controller
                 'user_agent' => $request->userAgent(),
                 'utm_source' => $request->input('utm_source'),
                 'utm_campaign' => $request->input('utm_campaign'),
+                'fbclid' => $request->input('fbclid'),
             ]);
         }
 
@@ -200,10 +201,26 @@ class TrackingApiController extends Controller
         }
 
         // Optional funnel event: dispatch Lead if configured, but NEVER Subscribe on CTA click (Subscribe is strictly for confirmed Telegram joins)
-        try {
-            $this->metaCapiService->sendCtaClickEvent($click, 'Lead');
-        } catch (\Throwable $e) {
-            Log::info("CAPI Click dispatch notice: " . $e->getMessage());
+        $metaCapiService = $this->metaCapiService;
+        $sendLeadCapi = function () use ($metaCapiService, $click) {
+            try {
+                $metaCapiService->sendCtaClickEvent($click, 'Lead');
+            } catch (\Throwable $e) {
+                Log::info("CAPI Click dispatch notice: " . $e->getMessage());
+            }
+        };
+
+        if (app()->runningUnitTests()) {
+            $sendLeadCapi();
+        } else {
+            app()->terminating(function () use ($sendLeadCapi) {
+                if (function_exists('litespeed_finish_request')) {
+                    @litespeed_finish_request();
+                } elseif (function_exists('fastcgi_finish_request')) {
+                    @fastcgi_finish_request();
+                }
+                $sendLeadCapi();
+            });
         }
 
         return response()->json([

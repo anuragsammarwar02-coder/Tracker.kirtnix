@@ -420,12 +420,179 @@ class TelegramService
     }
 
     /**
+     * Resolve the active TelegramBot for a channel or landing page.
+     */
+    public function resolveBotForChannel(?TelegramChannel $channel, LandingPage $landingPage): ?TelegramBot
+    {
+        if ($channel) {
+            return $channel->bot
+                ?? TelegramBot::find($channel->telegram_bot_id)
+                ?? TelegramBot::where('client_id', $landingPage->client_id)->where('is_active', true)->first()
+                ?? TelegramBot::where('is_global', true)->where('is_active', true)->latest('id')->first();
+        }
+
+        return TelegramBot::where('client_id', $landingPage->client_id)->where('is_active', true)->first()
+            ?? TelegramBot::where('is_global', true)->where('is_active', true)->latest('id')->first();
+    }
+
+    /**
+     * Atomically pop a pre-warmed single-use Telegram invite link from the file cache pool.
+     */
+    public function popPooledInviteLink(int $channelId): ?string
+    {
+        $poolKey = "lp_inv_pool_{$channelId}";
+        $lockKey = "lock_inv_pool_{$channelId}";
+
+        try {
+            return \Illuminate\Support\Facades\Cache::store('file')->lock($lockKey, 2)->block(1, function () use ($poolKey) {
+                $pool = \Illuminate\Support\Facades\Cache::store('file')->get($poolKey, []);
+                if (!is_array($pool) || empty($pool)) {
+                    return null;
+                }
+
+                $now = time();
+                $popped = null;
+                $remaining = [];
+                foreach ($pool as $item) {
+                    $link = is_array($item) ? ($item['link'] ?? null) : (is_string($item) ? $item : null);
+                    $exp = is_array($item) ? (int) ($item['expires_at'] ?? ($now + 3600)) : ($now + 3600);
+                    if (empty($link) || $exp <= $now) {
+                        continue;
+                    }
+                    if ($popped === null) {
+                        $popped = $link;
+                    } else {
+                        $remaining[] = $item;
+                    }
+                }
+
+                \Illuminate\Support\Facades\Cache::store('file')->put($poolKey, $remaining, now()->addDays(6));
+                return $popped;
+            });
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Background refill of pre-warmed single-use invite links for instant (<1ms) landing page CTA binding.
+     */
+    public function refillInvitePool(?TelegramChannel $channel, ?TelegramBot $bot, int $targetCount = 3): void
+    {
+        if (app()->runningUnitTests() || !$channel || !$bot || empty($bot->bot_token) || empty($channel->telegram_chat_id) || !empty($channel->username)) {
+            return;
+        }
+
+        $poolKey = "lp_inv_pool_{$channel->id}";
+        $lockKey = "lock_inv_pool_{$channel->id}";
+
+        $existingPool = \Illuminate\Support\Facades\Cache::store('file')->get($poolKey, []);
+        $validCount = is_array($existingPool) ? count($existingPool) : 0;
+        $needed = $targetCount - $validCount;
+        if ($needed <= 0) {
+            return;
+        }
+
+        $newLinks = [];
+        for ($i = 0; $i < $needed; $i++) {
+            try {
+                $apiUrl = "{$this->telegramApiBase}{$bot->bot_token}/createChatInviteLink";
+                $res = Http::timeout(4)->post($apiUrl, [
+                    'chat_id' => $channel->telegram_chat_id,
+                    'name' => 'kx_pool_' . substr(md5(uniqid('', true)), 0, 8),
+                    'creates_join_request' => true,
+                    'expire_date' => time() + (86400 * 7),
+                ]);
+                $json = $res->json();
+                if ($res->successful() && ($json['ok'] ?? false) && !empty($json['result']['invite_link'])) {
+                    $newLinks[] = [
+                        'link' => $json['result']['invite_link'],
+                        'expires_at' => time() + (86400 * 6),
+                    ];
+                } else {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                break;
+            }
+        }
+
+        if (empty($newLinks)) {
+            return;
+        }
+
+        try {
+            \Illuminate\Support\Facades\Cache::store('file')->lock($lockKey, 2)->block(1, function () use ($poolKey, $newLinks) {
+                $pool = \Illuminate\Support\Facades\Cache::store('file')->get($poolKey, []);
+                if (!is_array($pool)) {
+                    $pool = [];
+                }
+                $merged = array_slice(array_merge($pool, $newLinks), 0, 5);
+                \Illuminate\Support\Facades\Cache::store('file')->put($poolKey, $merged, now()->addDays(6));
+            });
+        } catch (\Throwable $e) {
+            // Ignore lock contention
+        }
+    }
+
+    /**
+     * Resolve an instant (<1ms) invite link during initial landing page render from visitor cache or channel pool.
+     */
+    public function getOrPreclaimInstantInvite(LandingPage $landingPage, ?TelegramChannel $channel, string $visitorId): ?array
+    {
+        if (app()->runningUnitTests()) {
+            return null;
+        }
+
+        $visCacheKey = "lp_vis_inv_{$landingPage->id}_{$visitorId}";
+        $cached = \Illuminate\Support\Facades\Cache::store('file')->get($visCacheKey);
+        if (is_array($cached) && !empty($cached['web_url'])) {
+            $cached['from_cache'] = true;
+            return $cached;
+        }
+
+        if ($channel && !empty($channel->username)) {
+            $links = $this->resolveDeepLinks('https://t.me/' . ltrim($channel->username, '@'));
+            $payload = [
+                'invite_link' => $links['web_url'],
+                'web_url' => $links['web_url'],
+                'deep_link' => $links['deep_link'],
+                'from_cache' => false,
+                'from_pool' => false,
+                'needs_persist' => true,
+            ];
+            \Illuminate\Support\Facades\Cache::store('file')->put($visCacheKey, $payload, now()->addHours(6));
+            return $payload;
+        }
+
+        if ($channel) {
+            $popped = $this->popPooledInviteLink($channel->id);
+            if ($popped) {
+                $links = $this->resolveDeepLinks($popped);
+                $payload = [
+                    'invite_link' => $popped,
+                    'web_url' => $links['web_url'],
+                    'deep_link' => $links['deep_link'],
+                    'from_cache' => false,
+                    'from_pool' => true,
+                    'needs_persist' => true,
+                ];
+                \Illuminate\Support\Facades\Cache::store('file')->put($visCacheKey, $payload, now()->addHours(6));
+                return $payload;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Generate or request a unique Telegram invite link for a specific visitor / tracking session.
      */
     public function generateInviteLink(
         LandingPage $landingPage,
         TrackingSession $session,
-        string $visitorId
+        string $visitorId,
+        ?string $preclaimedInviteLink = null
     ): array {
         // Resolve target channel and bot for this specific landing page / client
         $channel = null;
@@ -436,61 +603,83 @@ class TelegramService
             $channel = TelegramChannel::where('client_id', $landingPage->client_id)->where('is_active', true)->latest('id')->first();
         }
 
-        $bot = $channel ? $channel->bot : (
-            TelegramBot::where('client_id', $landingPage->client_id)->where('is_active', true)->first()
-            ?? TelegramBot::where('is_global', true)->where('is_active', true)->latest('id')->first()
-        );
+        $bot = $this->resolveBotForChannel($channel, $landingPage);
 
-        // Check if an active invite link already exists for this session
+        // Check if an active invite link already exists for this session OR for this visitor on refresh (6h window)
         $existingInvite = TelegramInvite::where('tracking_session_id', $session->id)
             ->where('visitor_id', $visitorId)
             ->where('status', 'active')
             ->first();
 
+        if (!$existingInvite) {
+            $existingInvite = TelegramInvite::where('landing_page_id', $landingPage->id)
+                ->where('visitor_id', $visitorId)
+                ->where('status', 'active')
+                ->where('created_at', '>=', now()->subHours(6))
+                ->latest('id')
+                ->first();
+        }
+
         if ($existingInvite) {
             $links = $this->resolveDeepLinks($existingInvite->invite_link);
+            if (!app()->runningUnitTests()) {
+                \Illuminate\Support\Facades\Cache::store('file')->put("lp_vis_inv_{$landingPage->id}_{$visitorId}", [
+                    'invite_link' => $existingInvite->invite_link,
+                    'web_url' => $links['web_url'],
+                    'deep_link' => $links['deep_link'],
+                ], now()->addHours(6));
+            }
             return [
                 'invite' => $existingInvite,
                 'invite_link' => $existingInvite->invite_link,
                 'deep_link' => $links['deep_link'],
                 'web_url' => $links['web_url'],
+                'reused' => true,
             ];
         }
 
         $inviteName = "kx_" . substr($visitorId, 0, 8) . "_{$session->id}";
-        $inviteLink = null;
+        $inviteLink = $preclaimedInviteLink;
+
+        if (!$inviteLink && !app()->runningUnitTests() && $channel && empty($channel->username)) {
+            $inviteLink = $this->popPooledInviteLink($channel->id);
+        }
 
         // Attempt real Telegram Bot API createChatInviteLink call if bot & channel exist
-        if ($bot && $channel && !empty($bot->bot_token) && !empty($channel->telegram_chat_id)) {
-            try {
-                $apiUrl = "{$this->telegramApiBase}{$bot->bot_token}/createChatInviteLink";
-                $res = Http::timeout(6)->post($apiUrl, [
-                    'chat_id' => $channel->telegram_chat_id,
-                    'name' => $inviteName,
-                    'creates_join_request' => true,
-                    'expire_date' => time() + (86400 * 7), // 7 days
-                ]);
-
-                $json = $res->json();
-                if ($res->successful() && ($json['ok'] ?? false)) {
-                    $inviteLink = $json['result']['invite_link'] ?? null;
-                }
-            } catch (\Exception $e) {
-                Log::info("Telegram createChatInviteLink note: " . $e->getMessage());
-            }
-
-            if (!$inviteLink) {
+        if (!$inviteLink && $bot && $channel && !empty($bot->bot_token) && !empty($channel->telegram_chat_id)) {
+            if (!empty($channel->username)) {
+                $inviteLink = 'https://t.me/' . ltrim($channel->username, '@');
+            } else {
                 try {
-                    $exportUrl = "{$this->telegramApiBase}{$bot->bot_token}/exportChatInviteLink";
-                    $exportRes = Http::timeout(6)->post($exportUrl, [
+                    $apiUrl = "{$this->telegramApiBase}{$bot->bot_token}/createChatInviteLink";
+                    $res = Http::timeout(6)->post($apiUrl, [
                         'chat_id' => $channel->telegram_chat_id,
+                        'name' => $inviteName,
+                        'creates_join_request' => true,
+                        'expire_date' => time() + (86400 * 7), // 7 days
                     ]);
-                    $exportJson = $exportRes->json();
-                    if ($exportRes->successful() && ($exportJson['ok'] ?? false)) {
-                        $inviteLink = $exportJson['result'] ?? null;
+
+                    $json = $res->json();
+                    if ($res->successful() && ($json['ok'] ?? false)) {
+                        $inviteLink = $json['result']['invite_link'] ?? null;
                     }
                 } catch (\Exception $e) {
-                    Log::info("Telegram exportChatInviteLink note: " . $e->getMessage());
+                    Log::info("Telegram createChatInviteLink note: " . $e->getMessage());
+                }
+
+                if (!$inviteLink) {
+                    try {
+                        $exportUrl = "{$this->telegramApiBase}{$bot->bot_token}/exportChatInviteLink";
+                        $exportRes = Http::timeout(6)->post($exportUrl, [
+                            'chat_id' => $channel->telegram_chat_id,
+                        ]);
+                        $exportJson = $exportRes->json();
+                        if ($exportRes->successful() && ($exportJson['ok'] ?? false)) {
+                            $inviteLink = $exportJson['result'] ?? null;
+                        }
+                    } catch (\Exception $e) {
+                        Log::info("Telegram exportChatInviteLink note: " . $e->getMessage());
+                    }
                 }
             }
         }
@@ -516,34 +705,57 @@ class TelegramService
             }
         }
 
-        // Sync invite link across landing page and CTAs so they stay up-to-date
-        if ($inviteLink && $landingPage->telegram_destination !== $inviteLink && $channel) {
+        // Sync invite link across landing page and CTAs only when missing or placeholder
+        if ($inviteLink && (empty($landingPage->telegram_destination) || str_contains($landingPage->telegram_destination, 'kirtnix')) && $channel) {
             $landingPage->update(['telegram_destination' => $inviteLink]);
             $landingPage->ctas()->update(['telegram_destination' => $inviteLink]);
         }
 
-        $invite = TelegramInvite::create([
-            'invite_link' => $inviteLink,
-            'invite_name' => $inviteName,
-            'tracking_session_id' => $session->id,
-            'landing_page_id' => $landingPage->id,
-            'client_id' => $landingPage->client_id,
-            'telegram_bot_id' => $bot?->id,
-            'telegram_channel_id' => $channel?->id,
-            'visitor_id' => $visitorId,
-            'is_single_use' => true,
-            'creates_join_request' => true,
-            'status' => 'active',
-            'expires_at' => now()->addDays(7),
-        ]);
+        $invite = TelegramInvite::firstOrCreate(
+            ['invite_link' => $inviteLink],
+            [
+                'invite_name' => $inviteName,
+                'tracking_session_id' => $session->id,
+                'landing_page_id' => $landingPage->id,
+                'client_id' => $landingPage->client_id,
+                'telegram_bot_id' => $bot?->id,
+                'telegram_channel_id' => $channel?->id,
+                'visitor_id' => $visitorId,
+                'is_single_use' => true,
+                'creates_join_request' => true,
+                'status' => 'active',
+                'expires_at' => now()->addDays(7),
+            ]
+        );
 
         $links = $this->resolveDeepLinks($inviteLink);
+
+        if (!app()->runningUnitTests()) {
+            \Illuminate\Support\Facades\Cache::store('file')->put("lp_vis_inv_{$landingPage->id}_{$visitorId}", [
+                'invite_link' => $inviteLink,
+                'web_url' => $links['web_url'],
+                'deep_link' => $links['deep_link'],
+            ], now()->addHours(6));
+
+            if ($channel && empty($channel->username) && $bot) {
+                $tgService = $this;
+                app()->terminating(function () use ($tgService, $channel, $bot) {
+                    if (function_exists('litespeed_finish_request')) {
+                        @litespeed_finish_request();
+                    } elseif (function_exists('fastcgi_finish_request')) {
+                        @fastcgi_finish_request();
+                    }
+                    $tgService->refillInvitePool($channel, $bot, 3);
+                });
+            }
+        }
 
         return [
             'invite' => $invite,
             'invite_link' => $inviteLink,
             'deep_link' => $links['deep_link'],
             'web_url' => $links['web_url'],
+            'reused' => false,
         ];
     }
 

@@ -483,8 +483,24 @@
     window.__KX_CONFIG__ = window.__KX_CONFIG__ || {};
     window.__KX_CONFIG__.visitor_id = @json($visitorId ?? null);
     window.__KX_CONFIG__.session_id = @json($trackingSessionId ?? null);
-    window.__KX_CONFIG__.skip_initial_view = {{ !empty($trackingSessionId) ? 'true' : 'false' }};
+    window.__KX_CONFIG__.web_url = @json($initialWebUrl ?? null);
+    window.__KX_CONFIG__.deep_link = @json($initialDeepLink ?? null);
+    window.__KX_CONFIG__.skip_initial_view = {{ (!empty($trackingSessionId) || !empty($initialWebUrl)) ? 'true' : 'false' }};
+    window.__KX_CONFIG__.skip_invite_fetch = {{ !empty($initialWebUrl) ? 'true' : 'false' }};
+    window.__KX_CONFIG__.combined_invite = true;
     window.__KX_CONFIG__.skip_pixel_init = {{ !empty($landingPage->meta_pixel_id) ? 'true' : 'false' }};
+    if (window.__KX_CONFIG__.web_url) {
+      (function(u, d) {
+        var ctas = document.querySelectorAll('[data-kx-cta], [data-kx-cta="1"], [data-cta], .kx-cta-button, .telegram-join-btn, #btn-join-telegram, #btn-join-telegram-alt');
+        for (var i = 0; i < ctas.length; i++) {
+          var el = ctas[i];
+          if (el.hasAttribute('data-kx-ignore')) continue;
+          el.setAttribute('data-web-url', u);
+          if (d) el.setAttribute('data-deep-link', d);
+          if (el.tagName === 'A') el.href = u;
+        }
+      })(window.__KX_CONFIG__.web_url, window.__KX_CONFIG__.deep_link);
+    }
   </script>
   <script src="/api/public/kx.js?lp={{ $landingPage->tracking_token ?? $landingPage->slug }}" data-kx-lp="{{ $landingPage->tracking_token ?? $landingPage->slug }}" defer></script>
 </body>

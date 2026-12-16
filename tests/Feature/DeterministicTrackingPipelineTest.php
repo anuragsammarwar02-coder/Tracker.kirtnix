@@ -15,7 +15,10 @@ use App\Models\TelegramEvent;
 use App\Models\TelegramInvite;
 use App\Models\TrackingSession;
 use App\Models\User;
+use App\Services\TelegramService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -529,5 +532,95 @@ class DeterministicTrackingPipelineTest extends TestCase
         );
 
         $this->assertNotEquals($channel1->telegram_chat_id, $channel2->telegram_chat_id);
+    }
+
+    /**
+     * 11. Pooled Invite Atomic Pop & Visitor Refresh Reuse
+     */
+    public function test_pooled_invite_atomic_pop_and_refresh_reuse(): void
+    {
+        $channel = TelegramChannel::firstOrFail();
+        $landingPage = LandingPage::firstOrFail();
+        $poolKey = "lp_inv_pool_{$channel->id}";
+
+        Cache::store('file')->put($poolKey, [
+            ['link' => 'https://t.me/+PoolLinkOne111', 'expires_at' => time() + 3600],
+            ['link' => 'https://t.me/+PoolLinkTwo222', 'expires_at' => time() + 3600],
+            ['link' => 'https://t.me/+ExpiredLink000', 'expires_at' => time() - 60],
+        ], now()->addHours(1));
+
+        $service = app(TelegramService::class);
+
+        $first = $service->popPooledInviteLink($channel->id);
+        $second = $service->popPooledInviteLink($channel->id);
+        $third = $service->popPooledInviteLink($channel->id);
+
+        $this->assertSame('https://t.me/+PoolLinkOne111', $first);
+        $this->assertSame('https://t.me/+PoolLinkTwo222', $second);
+        $this->assertNull($third);
+
+        // Visitor refresh with new TrackingSession must reuse active invite without creating a duplicate
+        $visitorId = 'kx_vis_refresh_' . Str::random(8);
+        $session1 = TrackingSession::create([
+            'client_id' => $landingPage->client_id,
+            'landing_page_id' => $landingPage->id,
+            'session_id' => 'kx_sess_1_' . Str::random(8),
+            'visitor_id' => $visitorId,
+            'utm_source' => 'meta',
+            'fbclid' => 'fb_refresh_123',
+            'first_seen_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        $session2 = TrackingSession::create([
+            'client_id' => $landingPage->client_id,
+            'landing_page_id' => $landingPage->id,
+            'session_id' => 'kx_sess_2_' . Str::random(8),
+            'visitor_id' => $visitorId,
+            'utm_source' => 'meta',
+            'fbclid' => 'fb_refresh_123',
+            'first_seen_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+
+        $invite1 = $service->generateInviteLink($landingPage, $session1, $visitorId, 'https://t.me/+PreclaimedVis999');
+        $invite2 = $service->generateInviteLink($landingPage, $session2, $visitorId);
+
+        $this->assertSame('https://t.me/+PreclaimedVis999', $invite1['invite_link']);
+        $this->assertSame('https://t.me/+PreclaimedVis999', $invite2['invite_link']);
+        $this->assertTrue($invite2['reused']);
+
+        Cache::store('file')->forget($poolKey);
+        Cache::store('file')->forget("lp_vis_inv_{$landingPage->id}_{$visitorId}");
+    }
+
+    /**
+     * 12. Combined Single-Request Invite Creates Session & Attribution
+     */
+    public function test_combined_invite_endpoint_creates_session_and_invite_in_one_call(): void
+    {
+        $landingPage = LandingPage::firstOrFail();
+        $visitorId = 'kx_vis_combo_' . Str::random(8);
+
+        $res = $this->postJson(route('api.track.invite'), [
+            'slug' => $landingPage->slug,
+            'visitor_id' => $visitorId,
+            'utm_source' => 'meta',
+            'utm_campaign' => 'FastCtaTest',
+            'fbclid' => 'fb_combo_777',
+            'url' => "https://tracker.kirtnix.com/lp/{$landingPage->slug}?fbclid=fb_combo_777&utm_campaign=FastCtaTest",
+        ]);
+
+        $res->assertStatus(200);
+        $this->assertNotEmpty($res->json('session_id'));
+        $this->assertNotEmpty($res->json('web_url'));
+        $this->assertNotEmpty($res->json('deep_link'));
+
+        $this->assertDatabaseHas('tracking_sessions', [
+            'id' => $res->json('session_id'),
+            'visitor_id' => $visitorId,
+            'fbclid' => 'fb_combo_777',
+            'utm_campaign' => 'FastCtaTest',
+        ]);
     }
 }

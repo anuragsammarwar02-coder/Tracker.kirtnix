@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\LandingPage;
 use App\Services\TrackingService;
 use App\Services\MetaCapiService;
+use App\Services\TelegramService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Str;
@@ -13,11 +14,16 @@ class PublicLandingPageController extends Controller
 {
     protected TrackingService $trackingService;
     protected MetaCapiService $metaCapiService;
+    protected TelegramService $telegramService;
 
-    public function __construct(TrackingService $trackingService, MetaCapiService $metaCapiService)
-    {
+    public function __construct(
+        TrackingService $trackingService,
+        MetaCapiService $metaCapiService,
+        TelegramService $telegramService
+    ) {
         $this->trackingService = $trackingService;
         $this->metaCapiService = $metaCapiService;
+        $this->telegramService = $telegramService;
     }
 
     public function show(string $slug, Request $request)
@@ -30,12 +36,12 @@ class PublicLandingPageController extends Controller
 
             $channel = \App\Models\TelegramChannel::where('landing_page_id', $landingPage->id)
                 ->where('is_active', true)
-                ->first(['id', 'username', 'client_id']);
+                ->first(['id', 'username', 'client_id', 'telegram_bot_id', 'telegram_chat_id']);
             if (!$channel && $landingPage->client_id) {
                 $channel = \App\Models\TelegramChannel::where('client_id', $landingPage->client_id)
                     ->where('is_active', true)
                     ->latest('id')
-                    ->first(['id', 'username', 'client_id']);
+                    ->first(['id', 'username', 'client_id', 'telegram_bot_id', 'telegram_chat_id']);
             }
 
             $channelDestination = null;
@@ -61,8 +67,11 @@ class PublicLandingPageController extends Controller
         $channel = $cachedData['channel'];
         $channelDestination = $cachedData['channelDestination'];
 
-        // 1. Resolve Visitor ID cleanly without blocking initial HTML TTFB on SQLite writes in production;
-        //    on live traffic, deferred kx.js asynchronously logs /api/track/view with full browser _fbp/_fbc/UTMs.
+        // 1. Resolve Visitor ID & Instant Pre-warmed Invite (<1ms from visitor cache or pool)
+        $initialWebUrl = null;
+        $initialDeepLink = null;
+        $instantInvite = null;
+
         if (app()->runningUnitTests()) {
             $trackingData = $this->trackingService->recordLandingPageView($landingPage, $request);
             $visitorId = $trackingData['visitor_id'];
@@ -70,43 +79,99 @@ class PublicLandingPageController extends Controller
         } else {
             $visitorId = $this->trackingService->getVisitorId($request);
             $trackingSessionId = null;
+
+            if ($this->trackingService->parseDeviceType($request->userAgent()) !== 'bot') {
+                $instantInvite = $this->telegramService->getOrPreclaimInstantInvite($landingPage, $channel, $visitorId);
+                if ($instantInvite) {
+                    $initialWebUrl = $instantInvite['web_url'] ?? null;
+                    $initialDeepLink = $instantInvite['deep_link'] ?? null;
+                }
+            }
         }
 
         // 2. Generate unique Meta Event ID for PageView deduplication with browser pixel
         $metaEventId = 'pv_' . Str::random(16) . '_' . time();
 
-        // 3. Dispatch Server-Side Meta CAPI PageView Event asynchronously after response flush so page loads instantly
-        if (!empty($landingPage->meta_pixel_id) && !empty($landingPage->meta_access_token)) {
-            $metaCapiService = $this->metaCapiService;
-            $sendCapi = function () use ($metaCapiService, $landingPage, $metaEventId, $request) {
-                try {
-                    $metaCapiService->sendEvent(
-                        landingPage: $landingPage,
-                        eventName: 'PageView',
-                        eventId: $metaEventId,
-                        request: $request,
-                        customData: [
-                            'page_title' => $landingPage->title,
-                            'client' => $landingPage->client?->company_name,
-                        ]
-                    );
-                } catch (\Throwable $e) {
-                    // Never block or crash visitor response on external Graph API latency
-                }
-            };
-
-            if (app()->runningUnitTests()) {
-                $sendCapi();
-            } else {
-                app()->terminating(function () use ($sendCapi) {
-                    if (function_exists('litespeed_finish_request')) {
-                        @litespeed_finish_request();
-                    } elseif (function_exists('fastcgi_finish_request')) {
-                        @fastcgi_finish_request();
-                    }
-                    $sendCapi();
-                });
+        // 3. Background post-response tasks (persist view/invite, refill channel pool, send CAPI PageView)
+        if (app()->runningUnitTests()) {
+            if (!empty($landingPage->meta_pixel_id) && !empty($landingPage->meta_access_token)) {
+                $this->metaCapiService->sendEvent(
+                    landingPage: $landingPage,
+                    eventName: 'PageView',
+                    eventId: $metaEventId,
+                    request: $request,
+                    customData: [
+                        'page_title' => $landingPage->title,
+                        'client' => $landingPage->client?->company_name,
+                    ]
+                );
             }
+        } else {
+            $trackingService = $this->trackingService;
+            $telegramService = $this->telegramService;
+            $metaCapiService = $this->metaCapiService;
+
+            app()->terminating(function () use (
+                $trackingService,
+                $telegramService,
+                $metaCapiService,
+                $landingPage,
+                $channel,
+                $visitorId,
+                $instantInvite,
+                $metaEventId,
+                $request
+            ) {
+                if (function_exists('litespeed_finish_request')) {
+                    @litespeed_finish_request();
+                } elseif (function_exists('fastcgi_finish_request')) {
+                    @fastcgi_finish_request();
+                }
+
+                // Persist tracking view + claimed invite if server already handed out instant CTA link
+                if ($instantInvite) {
+                    try {
+                        $td = $trackingService->recordLandingPageView($landingPage, $request);
+                        if (!empty($instantInvite['needs_persist']) && !empty($instantInvite['invite_link'])) {
+                            $telegramService->generateInviteLink(
+                                $landingPage,
+                                $td['session'],
+                                $visitorId,
+                                $instantInvite['invite_link']
+                            );
+                        }
+                    } catch (\Throwable $e) {
+                        // Non-fatal background persistence
+                    }
+                }
+
+                // Always keep private channel pool topped up (3 ready-to-use links) for instant 0.01s loads
+                if ($channel && empty($channel->username)) {
+                    try {
+                        $bot = $telegramService->resolveBotForChannel($channel, $landingPage);
+                        $telegramService->refillInvitePool($channel, $bot, 3);
+                    } catch (\Throwable $e) {
+                        // Ignore Telegram pool refill errors
+                    }
+                }
+
+                if (!empty($landingPage->meta_pixel_id) && !empty($landingPage->meta_access_token)) {
+                    try {
+                        $metaCapiService->sendEvent(
+                            landingPage: $landingPage,
+                            eventName: 'PageView',
+                            eventId: $metaEventId,
+                            request: $request,
+                            customData: [
+                                'page_title' => $landingPage->title,
+                                'client' => $landingPage->client?->company_name,
+                            ]
+                        );
+                    } catch (\Throwable $e) {
+                        // Never crash on Graph API latency
+                    }
+                }
+            });
         }
 
         // 4. Dynamically apply resolved Telegram Channel destination
@@ -138,7 +203,9 @@ class PublicLandingPageController extends Controller
             'secondaryCta',
             'metaEventId',
             'visitorId',
-            'trackingSessionId'
+            'trackingSessionId',
+            'initialWebUrl',
+            'initialDeepLink'
         ));
     }
 }
