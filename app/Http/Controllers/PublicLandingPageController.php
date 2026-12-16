@@ -22,10 +22,44 @@ class PublicLandingPageController extends Controller
 
     public function show(string $slug, Request $request)
     {
-        $landingPage = LandingPage::with(['ctas', 'client'])
-            ->where('slug', $slug)
-            ->where('is_active', true)
-            ->firstOrFail();
+        $loadPageData = function () use ($slug) {
+            $landingPage = LandingPage::with(['ctas', 'client'])
+                ->where('slug', $slug)
+                ->where('is_active', true)
+                ->firstOrFail();
+
+            $channel = \App\Models\TelegramChannel::where('landing_page_id', $landingPage->id)
+                ->where('is_active', true)
+                ->first(['id', 'username', 'client_id']);
+            if (!$channel && $landingPage->client_id) {
+                $channel = \App\Models\TelegramChannel::where('client_id', $landingPage->client_id)
+                    ->where('is_active', true)
+                    ->latest('id')
+                    ->first(['id', 'username', 'client_id']);
+            }
+
+            $channelDestination = null;
+            if ($channel) {
+                if (!empty($channel->username)) {
+                    $channelDestination = 'https://t.me/' . ltrim($channel->username, '@');
+                } else {
+                    $channelDestination = \App\Models\TelegramInvite::where('telegram_channel_id', $channel->id)
+                        ->where('status', 'active')
+                        ->latest('id')
+                        ->value('invite_link');
+                }
+            }
+
+            return compact('landingPage', 'channel', 'channelDestination');
+        };
+
+        $cachedData = !app()->runningUnitTests()
+            ? \Illuminate\Support\Facades\Cache::remember('lp_pub_render_' . md5($slug), 30, $loadPageData)
+            : $loadPageData();
+
+        $landingPage = $cachedData['landingPage'];
+        $channel = $cachedData['channel'];
+        $channelDestination = $cachedData['channelDestination'];
 
         // 1. Record Page View & Tracking Session
         $trackingData = $this->trackingService->recordLandingPageView($landingPage, $request);
@@ -69,39 +103,16 @@ class PublicLandingPageController extends Controller
             }
         }
 
-        // 4. Dynamically resolve client assigned Telegram Channel destination
-        $channel = null;
-        if ($landingPage->id) {
-            $channel = \App\Models\TelegramChannel::where('landing_page_id', $landingPage->id)->where('is_active', true)->first();
-        }
-        if (!$channel && $landingPage->client_id) {
-            $channel = \App\Models\TelegramChannel::where('client_id', $landingPage->client_id)->where('is_active', true)->latest('id')->first();
-        }
-
-        if ($channel) {
-            $channelDestination = null;
-            if (!empty($channel->username)) {
-                $channelDestination = 'https://t.me/' . ltrim($channel->username, '@');
-            } else {
-                $existingInviteLink = \App\Models\TelegramInvite::where('telegram_channel_id', $channel->id)
-                    ->where('status', 'active')
-                    ->latest('id')
-                    ->value('invite_link');
-                if (!empty($existingInviteLink)) {
-                    $channelDestination = $existingInviteLink;
-                }
-            }
-
-            if ($channelDestination) {
-                $landingPage->telegram_destination = $channelDestination;
-            }
+        // 4. Dynamically apply resolved Telegram Channel destination
+        if ($channel && !empty($channelDestination)) {
+            $landingPage->telegram_destination = $channelDestination;
         }
 
         // 5. Resolve CTAs for dynamic insertion into template
         $primaryCta = $landingPage->ctas->where('button_type', 'primary')->first() ?? $landingPage->ctas->first();
         $secondaryCta = $landingPage->ctas->where('button_type', 'secondary')->first() ?? $primaryCta;
 
-        if ($channel && isset($channelDestination) && $channelDestination) {
+        if ($channel && !empty($channelDestination)) {
             if ($primaryCta) $primaryCta->telegram_destination = $channelDestination;
             if ($secondaryCta) $secondaryCta->telegram_destination = $channelDestination;
         }

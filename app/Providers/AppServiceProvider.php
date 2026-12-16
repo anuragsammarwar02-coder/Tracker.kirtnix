@@ -51,18 +51,20 @@ class AppServiceProvider extends ServiceProvider
             \Illuminate\Support\Facades\URL::forceScheme('https');
         }
 
-        // Configure SQLite connections for concurrency when opened (low busy timeout, WAL mode)
+        // Configure SQLite connections for concurrency without acquiring an exclusive WAL switch lock on every request
         Event::listen(ConnectionEstablished::class, function ($event) {
             if ($event->connectionName === 'sqlite' || $event->connection->getDriverName() === 'sqlite') {
                 try {
                     $pdo = $event->connection->getPdo();
                     if ($pdo) {
                         $pdo->setAttribute(\PDO::ATTR_TIMEOUT, 5);
-                        $pdo->exec("PRAGMA journal_mode = WAL;");
-                        $pdo->exec("PRAGMA synchronous = NORMAL;");
                         $pdo->exec("PRAGMA busy_timeout = 5000;");
+                        $pdo->exec("PRAGMA synchronous = NORMAL;");
                         $pdo->exec("PRAGMA cache_size = -64000;");
                         $pdo->exec("PRAGMA temp_store = MEMORY;");
+                        if ($pdo->query("PRAGMA journal_mode;")->fetchColumn() !== 'wal') {
+                            $pdo->exec("PRAGMA journal_mode = WAL;");
+                        }
                     }
                 } catch (\Throwable $e) {
                     // Ignore if memory or read-only
@@ -75,19 +77,18 @@ class AppServiceProvider extends ServiceProvider
             if (config('database.default') === 'sqlite') {
                 $dbPath = config('database.connections.sqlite.database');
                 if ($dbPath && $dbPath !== ':memory:') {
-                    $dir = dirname($dbPath);
-                    if (!is_dir($dir)) {
-                        @mkdir($dir, 0775, true);
-                    }
-                    if (is_dir($dir)) {
-                        @chmod($dir, 0775);
-                    }
-
                     // Only if persistent database file does not exist OR is 0 bytes, restore baseline
-                    $isZeroBytes = !file_exists($dbPath) || (file_exists($dbPath) && filesize($dbPath) === 0);
-                    $snapshotGzPath = database_path('snapshots/clean_baseline.sqlite.gz');
+                    $isZeroBytes = !file_exists($dbPath) || (int) @filesize($dbPath) === 0;
 
                     if ($isZeroBytes) {
+                        $dir = dirname($dbPath);
+                        if (!is_dir($dir)) {
+                            @mkdir($dir, 0775, true);
+                        }
+                        if (is_dir($dir)) {
+                            @chmod($dir, 0775);
+                        }
+                        $snapshotGzPath = database_path('snapshots/clean_baseline.sqlite.gz');
                         $legacyCandidates = [];
                         if (DIRECTORY_SEPARATOR === '/' && (str_contains(base_path(), 'public_html') || str_contains(base_path(), 'domains'))) {
                             $domainsRoot = dirname(dirname(base_path()));

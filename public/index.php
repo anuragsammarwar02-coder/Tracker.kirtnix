@@ -44,34 +44,36 @@ if (getenv('DB_CONNECTION') === 'mysql' && (str_contains((string)getenv('DB_USER
     $_SERVER['DB_CONNECTION'] = 'sqlite';
 }
 
-// Auto-initialize SQLite database
+// Auto-initialize SQLite database (only if missing to avoid per-request chmod syscalls)
 $sqlitePath = $basePath . '/database/database.sqlite';
 if (!file_exists($sqlitePath)) {
     if (!is_dir(dirname($sqlitePath))) {
         @mkdir(dirname($sqlitePath), 0777, true);
     }
     @touch($sqlitePath);
+    @chmod($sqlitePath, 0666);
+    @chmod(dirname($sqlitePath), 0777);
 }
-@chmod($sqlitePath, 0666);
-@chmod(dirname($sqlitePath), 0777);
 
-// Ensure writable storage directories
-$storageDirs = [
-    $basePath . '/storage',
-    $basePath . '/storage/app',
-    $basePath . '/storage/framework',
-    $basePath . '/storage/framework/cache',
-    $basePath . '/storage/framework/cache/data',
-    $basePath . '/storage/framework/sessions',
-    $basePath . '/storage/framework/views',
-    $basePath . '/storage/logs',
-    $basePath . '/bootstrap/cache',
-];
-foreach ($storageDirs as $dir) {
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0777, true);
+// Ensure writable storage directories (only create missing directories)
+if (!is_dir($basePath . '/storage/framework/views') || !is_dir($basePath . '/bootstrap/cache')) {
+    $storageDirs = [
+        $basePath . '/storage',
+        $basePath . '/storage/app',
+        $basePath . '/storage/framework',
+        $basePath . '/storage/framework/cache',
+        $basePath . '/storage/framework/cache/data',
+        $basePath . '/storage/framework/sessions',
+        $basePath . '/storage/framework/views',
+        $basePath . '/storage/logs',
+        $basePath . '/bootstrap/cache',
+    ];
+    foreach ($storageDirs as $dir) {
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+            @chmod($dir, 0777);
+        }
     }
-    @chmod($dir, 0777);
 }
 
 // Determine if in maintenance mode

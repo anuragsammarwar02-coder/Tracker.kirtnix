@@ -178,44 +178,49 @@ class TrackingService
             }
         }
 
-        $session = TrackingSession::create([
-            'session_id' => $sessionId,
-            'visitor_id' => $visitorId,
-            'client_id' => $landingPage->client_id,
-            'landing_page_id' => $landingPage->id,
-            'campaign_id' => $campaignId,
-            'ip_hash' => $ipHash,
-            'user_agent' => $userAgent,
-            'device_type' => $this->parseDeviceType($userAgent),
-            'browser' => $this->parseBrowser($userAgent),
-            'os' => $this->parseOs($userAgent),
-            'referrer' => $request->header('referer'),
-            'utm_source' => $utmSource,
-            'utm_medium' => $utmMedium,
-            'utm_campaign' => $utmCampaign,
-            'utm_term' => $utmTerm,
-            'utm_content' => $utmContent,
-            'fbclid' => $fbclid,
-            'gclid' => $gclid,
-            'fbc' => $fbc,
-            'fbp' => $fbp,
-        ]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use (
+            $sessionId, $visitorId, $landingPage, $campaignId, $ipHash, $userAgent, $request,
+            $utmSource, $utmMedium, $utmCampaign, $utmTerm, $utmContent, $fbclid, $gclid, $fbc, $fbp, $isUnique
+        ) {
+            $session = TrackingSession::create([
+                'session_id' => $sessionId,
+                'visitor_id' => $visitorId,
+                'client_id' => $landingPage->client_id,
+                'landing_page_id' => $landingPage->id,
+                'campaign_id' => $campaignId,
+                'ip_hash' => $ipHash,
+                'user_agent' => $userAgent,
+                'device_type' => $this->parseDeviceType($userAgent),
+                'browser' => $this->parseBrowser($userAgent),
+                'os' => $this->parseOs($userAgent),
+                'referrer' => $request->header('referer'),
+                'utm_source' => $utmSource,
+                'utm_medium' => $utmMedium,
+                'utm_campaign' => $utmCampaign,
+                'utm_term' => $utmTerm,
+                'utm_content' => $utmContent,
+                'fbclid' => $fbclid,
+                'gclid' => $gclid,
+                'fbc' => $fbc,
+                'fbp' => $fbp,
+            ]);
 
-        $view = LandingPageView::create([
-            'tracking_session_id' => $session->id,
-            'landing_page_id' => $landingPage->id,
-            'client_id' => $landingPage->client_id,
-            'campaign_id' => $campaignId,
-            'visitor_id' => $visitorId,
-            'is_unique' => $isUnique,
-            'viewed_at' => now(),
-        ]);
+            $view = LandingPageView::create([
+                'tracking_session_id' => $session->id,
+                'landing_page_id' => $landingPage->id,
+                'client_id' => $landingPage->client_id,
+                'campaign_id' => $campaignId,
+                'visitor_id' => $visitorId,
+                'is_unique' => $isUnique,
+                'viewed_at' => now(),
+            ]);
 
-        return [
-            'session' => $session,
-            'view' => $view,
-            'visitor_id' => $visitorId,
-            'is_unique' => $isUnique,
-        ];
+            return [
+                'session' => $session,
+                'view' => $view,
+                'visitor_id' => $visitorId,
+                'is_unique' => $isUnique,
+            ];
+        });
     }
 }
