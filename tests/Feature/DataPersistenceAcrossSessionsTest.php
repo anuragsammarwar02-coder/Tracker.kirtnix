@@ -368,5 +368,19 @@ class DataPersistenceAcrossSessionsTest extends TestCase
         $this->artisan('db:persistence-check --verify')
             ->assertExitCode(0);
     }
+
+    /**
+     * TEST 9: Placeholder Hostinger MySQL credentials safely fall back to SQLite.
+     */
+    public function test_placeholder_mysql_credentials_fallback_to_sqlite(): void
+    {
+        config()->set('database.default', 'mysql');
+        config()->set('database.connections.mysql.username', 'u123456789_admin');
+        config()->set('database.connections.mysql.database', 'u123456789_tracker');
+
+        (new \App\Providers\AppServiceProvider(app()))->register();
+
+        $this->assertEquals('sqlite', config('database.default'));
+    }
 }
 

@@ -28,7 +28,7 @@ if (!file_exists($envPath)) {
     if (file_exists($exampleEnv)) {
         @copy($exampleEnv, $envPath);
     } else {
-        @file_put_contents($envPath, "APP_NAME=\"KirtniX TG Tracker\"\nAPP_ENV=production\nAPP_KEY=base64:1tOIpMzBeUB06EpVrPvstKXeBf6b06MaCIBQEXR+ogQ=\nAPP_DEBUG=false\nAPP_TIMEZONE=Asia/Kolkata\nAPP_URL=https://tracker.kirtnix.in\nDB_CONNECTION=sqlite\nSESSION_DRIVER=file\nCACHE_STORE=file\nQUEUE_CONNECTION=database\n");
+        @file_put_contents($envPath, "APP_NAME=\"KirtniX TG Tracker\"\nAPP_ENV=production\nAPP_KEY=base64:1tOIpMzBeUB06EpVrPvstKXeBf6b06MaCIBQEXR+ogQ=\nAPP_DEBUG=false\nAPP_TIMEZONE=Asia/Kolkata\nAPP_URL=https://tracker.kirtnix.com\nDB_CONNECTION=sqlite\nSESSION_DRIVER=file\nCACHE_STORE=file\nQUEUE_CONNECTION=database\n");
     }
 }
 

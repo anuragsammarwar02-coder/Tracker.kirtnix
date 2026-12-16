@@ -17,6 +17,17 @@ class AppServiceProvider extends ServiceProvider
         // Force debug to true on hostinger to display precise diagnostic if error occurs
         Config::set('app.debug', true);
 
+        // Guard against unconfigured .env.example MySQL placeholder credentials in production
+        if (
+            config('database.default') === 'mysql' && (
+                str_contains((string) config('database.connections.mysql.username'), '123456789') ||
+                str_contains((string) config('database.connections.mysql.database'), '123456789') ||
+                empty(config('database.connections.mysql.database'))
+            )
+        ) {
+            Config::set('database.default', 'sqlite');
+        }
+
         // Enforce persistent SQLite database path on Hostinger production outside public_html
         if (DIRECTORY_SEPARATOR === '/') {
             $domainRoot = dirname(base_path());
@@ -77,17 +88,28 @@ class AppServiceProvider extends ServiceProvider
                     $snapshotGzPath = database_path('snapshots/clean_baseline.sqlite.gz');
 
                     if ($isZeroBytes) {
-                        $legacyCandidates = [
-                            base_path('u123456789_tracker'),
-                            base_path('database/database.sqlite'),
-                        ];
+                        $legacyCandidates = [];
+                        if (DIRECTORY_SEPARATOR === '/' && (str_contains(base_path(), 'public_html') || str_contains(base_path(), 'domains'))) {
+                            $domainsRoot = dirname(dirname(base_path()));
+                            $legacyCandidates[] = $domainsRoot . '/tracker.kirtnix.in/data/database.sqlite';
+                        }
+                        $legacyCandidates[] = base_path('u123456789_tracker');
+                        $legacyCandidates[] = base_path('database/database.sqlite');
+
                         $migrated = false;
                         foreach ($legacyCandidates as $cand) {
-                            if ($cand !== $dbPath && file_exists($cand) && filesize($cand) > 0) {
-                                @copy($cand, $dbPath);
-                                @chmod($dbPath, 0664);
-                                $migrated = true;
-                                break;
+                            if ($cand !== $dbPath && @file_exists($cand) && @filesize($cand) > 0) {
+                                if (@copy($cand, $dbPath)) {
+                                    @chmod($dbPath, 0664);
+                                    foreach (['-wal', '-shm'] as $suffix) {
+                                        if (@file_exists($cand . $suffix) && @filesize($cand . $suffix) > 0) {
+                                            @copy($cand . $suffix, $dbPath . $suffix);
+                                            @chmod($dbPath . $suffix, 0664);
+                                        }
+                                    }
+                                    $migrated = true;
+                                    break;
+                                }
                             }
                         }
 

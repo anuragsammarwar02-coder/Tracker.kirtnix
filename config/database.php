@@ -16,7 +16,13 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => (
+        env('DB_CONNECTION', 'sqlite') === 'mysql' && (
+            str_contains((string) env('DB_USERNAME'), '123456789') ||
+            str_contains((string) env('DB_DATABASE'), '123456789') ||
+            empty(env('DB_DATABASE'))
+        )
+    ) ? 'sqlite' : env('DB_CONNECTION', 'sqlite'),
 
     /*
     |--------------------------------------------------------------------------
