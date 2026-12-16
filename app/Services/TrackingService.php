@@ -96,12 +96,10 @@ class TrackingService
         $sessionId = $request->hasSession() ? $request->session()->getId() : (string) Str::uuid();
 
         // Check if visitor has visited this landing page recently (within last 24h) for uniqueness
-        $existingView = LandingPageView::where('landing_page_id', $landingPage->id)
+        $isUnique = !LandingPageView::where('landing_page_id', $landingPage->id)
             ->where('visitor_id', $visitorId)
             ->where('created_at', '>=', now()->subHours(24))
-            ->first();
-
-        $isUnique = is_null($existingView);
+            ->exists();
 
         // Capture UTM & Meta parameters from query string or POST body
         $utmSource = $request->input('utm_source') ?? $request->query('utm_source');
@@ -136,24 +134,33 @@ class TrackingService
         }
 
         if (!$campaignId && $utmCampaign) {
-            $cleanUtm = trim(urldecode($utmCampaign));
-            $slugUtm = \Illuminate\Support\Str::slug($cleanUtm);
-            $matchedCamp = \App\Models\Campaign::where(function($q) use ($clientId, $adAccountId) {
-                    if ($clientId) $q->where('client_id', $clientId);
-                    if ($adAccountId) $q->orWhere('ad_account_id', $adAccountId);
-                })
-                ->where(function($q) use ($utmCampaign, $cleanUtm, $slugUtm) {
-                    $q->where('utm_campaign', $utmCampaign)
-                      ->orWhere('name', $utmCampaign)
-                      ->orWhere('name', $cleanUtm)
-                      ->orWhere('name', 'like', "%{$cleanUtm}%")
-                      ->orWhere('campaign_id', $utmCampaign)
-                      ->orWhere('campaign_id', 'cmp_' . $utmCampaign)
-                      ->orWhere('slug', $slugUtm)
-                      ->orWhere('slug', $utmCampaign);
-                })->first();
-            if ($matchedCamp) {
-                $campaignId = $matchedCamp->id;
+            $cacheKey = 'trk_camp_utm_' . ($clientId ?: '0') . '_' . ($adAccountId ?: '0') . '_' . md5((string) $utmCampaign);
+            $cachedCampaignId = !app()->runningUnitTests() ? \Illuminate\Support\Facades\Cache::get($cacheKey) : null;
+            if ($cachedCampaignId) {
+                $campaignId = (int) $cachedCampaignId;
+            } else {
+                $cleanUtm = trim(urldecode($utmCampaign));
+                $slugUtm = \Illuminate\Support\Str::slug($cleanUtm);
+                $matchedCamp = \App\Models\Campaign::where(function($q) use ($clientId, $adAccountId) {
+                        if ($clientId) $q->where('client_id', $clientId);
+                        if ($adAccountId) $q->orWhere('ad_account_id', $adAccountId);
+                    })
+                    ->where(function($q) use ($utmCampaign, $cleanUtm, $slugUtm) {
+                        $q->where('utm_campaign', $utmCampaign)
+                          ->orWhere('name', $utmCampaign)
+                          ->orWhere('name', $cleanUtm)
+                          ->orWhere('name', 'like', "%{$cleanUtm}%")
+                          ->orWhere('campaign_id', $utmCampaign)
+                          ->orWhere('campaign_id', 'cmp_' . $utmCampaign)
+                          ->orWhere('slug', $slugUtm)
+                          ->orWhere('slug', $utmCampaign);
+                    })->first(['id']);
+                if ($matchedCamp) {
+                    $campaignId = $matchedCamp->id;
+                    if (!app()->runningUnitTests()) {
+                        \Illuminate\Support\Facades\Cache::put($cacheKey, $campaignId, 300);
+                    }
+                }
             }
         }
 
@@ -163,7 +170,8 @@ class TrackingService
                     if ($adAccountId) $q->orWhere('ad_account_id', $adAccountId);
                 })
                 ->whereIn('status', ['active', 'ACTIVE', 'Active'])
-                ->get();
+                ->limit(2)
+                ->get(['id']);
 
             if ($activeCamps->count() === 1) {
                 $campaignId = $activeCamps->first()->id;

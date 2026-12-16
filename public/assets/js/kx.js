@@ -141,14 +141,19 @@
     }
   }
 
-  // Immediately initialize Meta Pixel if Pixel ID is already available
-  if (scriptPixelId) {
+  // Immediately initialize Meta Pixel if Pixel ID is already available (unless inline template already fired it)
+  if (scriptPixelId && !(window.__KX_CONFIG__ && window.__KX_CONFIG__.skip_pixel_init)) {
     initMetaPixel(scriptPixelId);
   }
 
-  var visitorId = getVisitorId();
+  var visitorId = (window.__KX_CONFIG__ && window.__KX_CONFIG__.visitor_id) ? (function() {
+    var svid = window.__KX_CONFIG__.visitor_id;
+    setCookie('_kx_vid', svid, 365);
+    try { localStorage.setItem('_kx_vid', svid); } catch(e) {}
+    return svid;
+  })() : getVisitorId();
   var urlParams = getUrlParams();
-  var trackingSessionId = null;
+  var trackingSessionId = (window.__KX_CONFIG__ && window.__KX_CONFIG__.session_id) ? window.__KX_CONFIG__.session_id : null;
   var targetDeepLink = null;
   var targetWebUrl = null;
 
@@ -388,9 +393,14 @@
   }
 
   function init() {
-    trackPageView(function() {
+    if (window.__KX_CONFIG__ && window.__KX_CONFIG__.skip_initial_view && trackingSessionId) {
+      window._kx_session_id = trackingSessionId;
       requestUniqueInvite();
-    });
+    } else {
+      trackPageView(function() {
+        requestUniqueInvite();
+      });
+    }
     bindCtaClicks();
   }
 

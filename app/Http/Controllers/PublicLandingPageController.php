@@ -30,22 +30,43 @@ class PublicLandingPageController extends Controller
         // 1. Record Page View & Tracking Session
         $trackingData = $this->trackingService->recordLandingPageView($landingPage, $request);
         $visitorId = $trackingData['visitor_id'];
+        $trackingSessionId = $trackingData['session']->id;
 
         // 2. Generate unique Meta Event ID for PageView deduplication with browser pixel
         $metaEventId = 'pv_' . Str::random(16) . '_' . time();
 
-        // 3. Dispatch Server-Side Meta CAPI PageView Event if configured
+        // 3. Dispatch Server-Side Meta CAPI PageView Event asynchronously after response flush so page loads instantly
         if (!empty($landingPage->meta_pixel_id) && !empty($landingPage->meta_access_token)) {
-            $this->metaCapiService->sendEvent(
-                landingPage: $landingPage,
-                eventName: 'PageView',
-                eventId: $metaEventId,
-                request: $request,
-                customData: [
-                    'page_title' => $landingPage->title,
-                    'client' => $landingPage->client?->company_name,
-                ]
-            );
+            $metaCapiService = $this->metaCapiService;
+            $sendCapi = function () use ($metaCapiService, $landingPage, $metaEventId, $request) {
+                try {
+                    $metaCapiService->sendEvent(
+                        landingPage: $landingPage,
+                        eventName: 'PageView',
+                        eventId: $metaEventId,
+                        request: $request,
+                        customData: [
+                            'page_title' => $landingPage->title,
+                            'client' => $landingPage->client?->company_name,
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                    // Never block or crash visitor response on external Graph API latency
+                }
+            };
+
+            if (app()->runningUnitTests()) {
+                $sendCapi();
+            } else {
+                app()->terminating(function () use ($sendCapi) {
+                    if (function_exists('litespeed_finish_request')) {
+                        @litespeed_finish_request();
+                    } elseif (function_exists('fastcgi_finish_request')) {
+                        @fastcgi_finish_request();
+                    }
+                    $sendCapi();
+                });
+            }
         }
 
         // 4. Dynamically resolve client assigned Telegram Channel destination
@@ -62,9 +83,12 @@ class PublicLandingPageController extends Controller
             if (!empty($channel->username)) {
                 $channelDestination = 'https://t.me/' . ltrim($channel->username, '@');
             } else {
-                $existingInvite = \App\Models\TelegramInvite::where('telegram_channel_id', $channel->id)->where('status', 'active')->latest('id')->first();
-                if ($existingInvite && !empty($existingInvite->invite_link)) {
-                    $channelDestination = $existingInvite->invite_link;
+                $existingInviteLink = \App\Models\TelegramInvite::where('telegram_channel_id', $channel->id)
+                    ->where('status', 'active')
+                    ->latest('id')
+                    ->value('invite_link');
+                if (!empty($existingInviteLink)) {
+                    $channelDestination = $existingInviteLink;
                 }
             }
 
@@ -96,7 +120,8 @@ class PublicLandingPageController extends Controller
             'primaryCta',
             'secondaryCta',
             'metaEventId',
-            'visitorId'
+            'visitorId',
+            'trackingSessionId'
         ));
     }
 }

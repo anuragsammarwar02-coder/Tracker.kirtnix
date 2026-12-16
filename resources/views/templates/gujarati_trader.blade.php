@@ -479,6 +479,13 @@
   </script>
 
   <!-- KirtniX Tracker Client Script -->
-  <script src="/api/public/kx.js?lp={{ $landingPage->tracking_token ?? $landingPage->slug }}" data-kx-lp="{{ $landingPage->tracking_token ?? $landingPage->slug }}"></script>
+  <script>
+    window.__KX_CONFIG__ = window.__KX_CONFIG__ || {};
+    window.__KX_CONFIG__.visitor_id = @json($visitorId ?? null);
+    window.__KX_CONFIG__.session_id = @json($trackingSessionId ?? null);
+    window.__KX_CONFIG__.skip_initial_view = true;
+    window.__KX_CONFIG__.skip_pixel_init = {{ !empty($landingPage->meta_pixel_id) ? 'true' : 'false' }};
+  </script>
+  <script src="/api/public/kx.js?lp={{ $landingPage->tracking_token ?? $landingPage->slug }}" data-kx-lp="{{ $landingPage->tracking_token ?? $landingPage->slug }}" defer></script>
 </body>
 </html>

@@ -498,41 +498,55 @@ Route::get('/api/public/kx.js', function (\Illuminate\Http\Request $request) {
     $slug = $request->query('lp') ?? $request->query('slug') ?? $request->query('token');
     $explicitPixel = $request->query('pixel') ?? $request->query('pixel_id') ?? $request->query('meta_pixel');
 
-    $pixelId = $explicitPixel;
-    $landingPage = null;
+    $resolveMeta = function () use ($slug, $explicitPixel) {
+        $pixelId = $explicitPixel;
+        $landingPage = null;
 
-    if ($slug) {
-        $landingPage = \App\Models\LandingPage::where('tracking_token', $slug)
-            ->orWhere('slug', $slug)
-            ->first();
-    }
+        if ($slug) {
+            $landingPage = \App\Models\LandingPage::with('client:id,meta_pixel_id')
+                ->where('tracking_token', $slug)
+                ->orWhere('slug', $slug)
+                ->first(['id', 'client_id', 'slug', 'tracking_token', 'meta_pixel_id']);
+        }
 
-    if (!$landingPage && !$pixelId) {
-        // Default to first active landing page
-        $landingPage = \App\Models\LandingPage::where('is_active', true)->first();
-    }
+        if (!$landingPage && !$pixelId) {
+            $landingPage = \App\Models\LandingPage::with('client:id,meta_pixel_id')
+                ->where('is_active', true)
+                ->first(['id', 'client_id', 'slug', 'tracking_token', 'meta_pixel_id']);
+        }
 
-    if (!$pixelId && $landingPage) {
-        $pixelId = $landingPage->meta_pixel_id ?: ($landingPage->client?->meta_pixel_id);
-    }
+        if (!$pixelId && $landingPage) {
+            $pixelId = $landingPage->meta_pixel_id ?: ($landingPage->client?->meta_pixel_id);
+        }
 
-    if (!$pixelId) {
-        $pixelId = \App\Models\Setting::get('default_meta_pixel_id') ?? '';
-    }
+        if (!$pixelId) {
+            $pixelId = \App\Models\Setting::get('default_meta_pixel_id') ?? '';
+        }
+
+        return [
+            'pixel_id' => (string) $pixelId,
+            'slug' => $landingPage?->slug,
+            'token' => $landingPage?->tracking_token,
+        ];
+    };
+
+    $meta = !app()->runningUnitTests()
+        ? \Illuminate\Support\Facades\Cache::remember('kx_js_meta_' . md5((string) $slug . '|' . (string) $explicitPixel), 120, $resolveMeta)
+        : $resolveMeta();
 
     $js = file_get_contents(public_path('assets/js/kx.js'));
     $configHeader = "window.__KX_CONFIG__ = window.__KX_CONFIG__ || {};\n";
-    if ($pixelId) {
-        $configHeader .= "window.__KX_CONFIG__.meta_pixel_id = " . json_encode((string) $pixelId) . ";\n";
+    if (!empty($meta['pixel_id'])) {
+        $configHeader .= "window.__KX_CONFIG__.meta_pixel_id = window.__KX_CONFIG__.meta_pixel_id || " . json_encode($meta['pixel_id']) . ";\n";
     }
-    if ($landingPage) {
-        $configHeader .= "window.__KX_CONFIG__.slug = " . json_encode($landingPage->slug) . ";\n";
-        $configHeader .= "window.__KX_CONFIG__.token = " . json_encode($landingPage->tracking_token) . ";\n";
+    if (!empty($meta['slug'])) {
+        $configHeader .= "window.__KX_CONFIG__.slug = window.__KX_CONFIG__.slug || " . json_encode($meta['slug']) . ";\n";
+        $configHeader .= "window.__KX_CONFIG__.token = window.__KX_CONFIG__.token || " . json_encode($meta['token']) . ";\n";
     }
 
     return response($configHeader . "\n" . $js, 200, [
         'Content-Type' => 'application/javascript',
-        'Cache-Control' => 'no-cache, private, must-revalidate',
+        'Cache-Control' => 'public, max-age=120, stale-while-revalidate=300',
         'Access-Control-Allow-Origin' => '*',
     ]);
 });

@@ -14,28 +14,20 @@
   <link rel="icon" type="image/svg+xml" href="{{ asset('assets/branding/favicon.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
   <script>
-    tailwind.config = {
+    window.__KX_TW_CFG__ = {
       darkMode: 'class',
       theme: {
         extend: {
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'Outfit', 'sans-serif'],
-          },
-          colors: {
-            brand: {
-              gold: '#F0C14B',
-              yellow: '#EAB308',
-              blue: '#2563EB',
-              blueHover: '#1D4ED8',
-            }
-          }
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'Outfit', 'sans-serif'] },
+          colors: { brand: { gold: '#F0C14B', yellow: '#EAB308', blue: '#2563EB', blueHover: '#1D4ED8' } }
         }
       }
-    }
+    };
   </script>
+  <script src="https://cdn.tailwindcss.com" defer onload="if(window.tailwind&&window.__KX_TW_CFG__){tailwind.config=window.__KX_TW_CFG__;}"></script>
 
   @if(!empty($landingPage->gtm_id))
   <!-- Google Tag Manager -->
@@ -104,6 +96,136 @@
     .cta-pill-glow:active {
       transform: translateY(0);
     }
+    /* Critical Zero-Blocking Layout & Utility CSS for Instant First Paint */
+    *, ::before, ::after { box-sizing: border-box; border: 0 solid #e5e7eb; }
+    body { margin: 0; }
+    .min-h-screen { min-height: 100vh; }
+    .flex { display: flex; }
+    .inline-flex { display: inline-flex; }
+    .grid { display: grid; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .flex-1 { flex: 1 1 0%; }
+    .shrink-0 { flex-shrink: 0; }
+    .items-center { align-items: center; }
+    .items-start { align-items: flex-start; }
+    .justify-center { justify-content: center; }
+    .justify-between { justify-content: space-between; }
+    .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+    .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .gap-1\.5 { gap: 0.375rem; }
+    .gap-2 { gap: 0.5rem; }
+    .gap-2\.5 { gap: 0.625rem; }
+    .gap-3 { gap: 0.75rem; }
+    .w-full { width: 100%; }
+    .w-2 { width: 0.5rem; }
+    .h-2 { height: 0.5rem; }
+    .w-5 { width: 1.25rem; }
+    .h-5 { height: 1.25rem; }
+    .w-6 { width: 1.5rem; }
+    .h-6 { height: 1.5rem; }
+    .w-24 { width: 6rem; }
+    .h-24 { height: 6rem; }
+    .max-w-\[620px\] { max-width: 620px; }
+    .max-w-md { max-width: 28rem; }
+    .max-w-xl { max-width: 36rem; }
+    .mx-auto { margin-left: auto; margin-right: auto; }
+    .my-2 { margin-top: 0.5rem; margin-bottom: 0.5rem; }
+    .mt-0\.5 { margin-top: 0.125rem; }
+    .mt-1 { margin-top: 0.25rem; }
+    .mt-1\.5 { margin-top: 0.375rem; }
+    .mb-1 { margin-bottom: 0.25rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+    .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+    .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+    .px-4 { padding-left: 1rem; padding-right: 1rem; }
+    .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
+    .py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+    .p-1\.5 { padding: 0.375rem; }
+    .p-3\.5 { padding: 0.875rem; }
+    .p-4 { padding: 1rem; }
+    .pt-1 { padding-top: 0.25rem; }
+    .pt-2 { padding-top: 0.5rem; }
+    .pt-3 { padding-top: 0.75rem; }
+    .pb-1 { padding-bottom: 0.25rem; }
+    .pb-6 { padding-bottom: 1.5rem; }
+    .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
+    .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+    .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+    .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+    .space-y-3\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+    .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+    .rounded-full { border-radius: 9999px; }
+    .rounded-xl { border-radius: 0.75rem; }
+    .rounded-2xl { border-radius: 1rem; }
+    .rounded-lg { border-radius: 0.5rem; }
+    .border { border-width: 1px; }
+    .border-2 { border-width: 2px; }
+    .border-4 { border-width: 4px; }
+    .text-center { text-align: center; }
+    .text-2xl { font-size: 1.5rem; line-height: 2rem; }
+    .text-base { font-size: 1rem; line-height: 1.5rem; }
+    .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    .text-xs { font-size: 0.75rem; line-height: 1rem; }
+    .text-\[11px\] { font-size: 11px; }
+    .text-\[10px\] { font-size: 10px; }
+    .text-\[9\.5px\] { font-size: 9.5px; }
+    .font-black { font-weight: 900; }
+    .font-extrabold { font-weight: 800; }
+    .font-bold { font-weight: 700; }
+    .font-semibold { font-weight: 600; }
+    .font-medium { font-weight: 500; }
+    .uppercase { text-transform: uppercase; }
+    .italic { font-style: italic; }
+    .tracking-tight { letter-spacing: -0.025em; }
+    .tracking-wider { letter-spacing: 0.05em; }
+    .leading-relaxed { line-height: 1.625; }
+    .object-cover { object-fit: cover; }
+    .fill-current { fill: currentColor; }
+    .min-w-0 { min-width: 0; }
+    .opacity-80 { opacity: 0.8; }
+    .opacity-70 { opacity: 0.7; }
+    .bg-\[\#F8FAFC\] { background-color: #F8FAFC; }
+    .bg-\[\#F4F6F9\] { background-color: #F4F6F9; }
+    .bg-\[\#0A0B0D\] { background-color: #0A0B0D; }
+    .bg-\[\#12141A\] { background-color: #12141A; }
+    .bg-\[\#0c1626\]\/85 { background-color: rgba(12, 22, 38, 0.85); }
+    .bg-gradient-to-b { background-image: linear-gradient(to bottom, var(--tw-gradient-stops, #09152b, #060e1d, #03070f)); }
+    .from-\[\#09152b\] { --tw-gradient-from: #09152b; --tw-gradient-stops: #09152b, #060e1d, #03070f; }
+    .bg-gradient-to-r { background-image: linear-gradient(to right, #2563eb, #3b82f6); }
+    .bg-blue-600 { background-color: #2563eb; }
+    .bg-white { background-color: #ffffff; }
+    .text-white { color: #ffffff; }
+    .text-slate-900 { color: #0f172a; }
+    .text-slate-600 { color: #475569; }
+    .text-slate-500 { color: #64748b; }
+    .text-slate-400 { color: #94a3b8; }
+    .text-slate-300 { color: #cbd5e1; }
+    .text-slate-200 { color: #e2e8f0; }
+    .text-slate-100 { color: #f1f5f9; }
+    .border-\[\#1e2f4d\]\/70 { border-color: rgba(30, 47, 77, 0.7); }
+    .border-\[\#2A2E3A\] { border-color: #2A2E3A; }
+    .border-slate-200\/90 { border-color: rgba(226, 232, 240, 0.9); }
+    .divide-x > :not([hidden]) ~ :not([hidden]) { border-left-width: 1px; }
+    .divide-slate-800 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b; }
+    .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0; }
+    @media (min-width: 640px) {
+      .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sm\:w-28 { width: 7rem; }
+      .sm\:h-28 { height: 7rem; }
+      .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+      .sm\:py-10 { padding-top: 2.5rem; padding-bottom: 2.5rem; }
+      .sm\:p-4 { padding: 1rem; }
+      .sm\:text-3xl { font-size: 1.875rem; line-height: 2.25rem; }
+      .sm\:text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+      .sm\:text-base { font-size: 1rem; line-height: 1.5rem; }
+      .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    }
+    a { text-decoration: none; }
   </style>
 
   @if(!empty($landingPage->custom_css))
@@ -165,6 +287,10 @@
               <img 
                 src="{{ e($block['logo_url'] ?? $logo) }}" 
                 alt="{{ e($brand) }}" 
+                width="112"
+                height="112"
+                fetchpriority="high"
+                decoding="async"
                 class="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover {{ $isLight ? 'border-4 border-white shadow-lg bg-white ring-1 ring-slate-200' : ($isMidnight ? 'border-2 border-blue-400/40 shadow-xl shadow-blue-500/20 ring-2 ring-blue-500/30' : 'border-2 border-yellow-400/40 shadow-xl shadow-yellow-500/10') }}"
               >
             </div>
@@ -308,7 +434,7 @@
       {{-- ================= 5. IMAGE BLOCK ================= --}}
       @elseif($type === 'image')
         <section class="rounded-xl overflow-hidden {{ $isLight ? 'border border-slate-200 shadow-sm bg-white' : 'border border-[#2A2E3A] shadow-lg bg-[#12141A]' }}">
-          <img src="{{ e($block['url'] ?? $block['image_url'] ?? '') }}" alt="{{ e($block['alt'] ?? 'Image') }}" class="w-full h-auto object-cover max-h-96">
+          <img src="{{ e($block['url'] ?? $block['image_url'] ?? '') }}" alt="{{ e($block['alt'] ?? 'Image') }}" loading="lazy" decoding="async" class="w-full h-auto object-cover max-h-96">
           @if(!empty($block['caption']))
             <p class="text-xs {{ $isLight ? 'text-slate-500 bg-slate-50' : 'text-slate-400 bg-[#12141A]' }} text-center py-2 border-t {{ $isLight ? 'border-slate-100' : 'border-[#2A2E3A]' }}">
               {{ e($block['caption']) }}
@@ -501,6 +627,13 @@
   </script>
 
   <!-- Software-Managed Kirtnix Tracker Client Script -->
-  <script src="/api/public/kx.js?lp={{ e($landingPage->tracking_token ?? $landingPage->slug) }}" data-kx-lp="{{ e($landingPage->tracking_token ?? $landingPage->slug) }}"></script>
+  <script>
+    window.__KX_CONFIG__ = window.__KX_CONFIG__ || {};
+    window.__KX_CONFIG__.visitor_id = @json($visitorId ?? null);
+    window.__KX_CONFIG__.session_id = @json($trackingSessionId ?? null);
+    window.__KX_CONFIG__.skip_initial_view = true;
+    window.__KX_CONFIG__.skip_pixel_init = {{ !empty($landingPage->meta_pixel_id) ? 'true' : 'false' }};
+  </script>
+  <script src="/api/public/kx.js?lp={{ e($landingPage->tracking_token ?? $landingPage->slug) }}" data-kx-lp="{{ e($landingPage->tracking_token ?? $landingPage->slug) }}" defer></script>
 </body>
 </html>
