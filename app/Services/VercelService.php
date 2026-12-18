@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -23,7 +24,15 @@ class VercelService
      */
     public function setToken(string $token): void
     {
-        Setting::set('vercel_token', trim($token), 'integrations');
+        $oldToken = $this->getToken();
+        $clean = trim($token);
+        Setting::set('vercel_token', $clean, 'integrations');
+        if (!empty($oldToken)) {
+            Cache::store('file')->forget('vercel_projects_' . md5($oldToken));
+        }
+        if ($clean !== '') {
+            Cache::store('file')->forget('vercel_projects_' . md5($clean));
+        }
     }
 
     /**
@@ -34,17 +43,25 @@ class VercelService
         $apiToken = $token ?? $this->getToken();
 
         if ($apiToken) {
+            $cacheKey = 'vercel_projects_' . md5($apiToken);
+            if (!app()->runningUnitTests()) {
+                $cached = Cache::store('file')->get($cacheKey);
+                if (is_array($cached) && !empty($cached)) {
+                    return $cached;
+                }
+            }
+
             try {
                 $response = Http::withToken($apiToken)
                     ->withoutVerifying()
-                    ->timeout(10)
+                    ->timeout(5)
                     ->get("{$this->apiBase}/v9/projects", [
                         'limit' => 50,
                     ]);
 
                 if ($response->successful()) {
                     $projects = $response->json('projects') ?? [];
-                    return array_map(function ($p) {
+                    $mapped = array_map(function ($p) {
                         $projectName = $p['name'];
                         $defaultVercelDomain = strtolower($projectName) . '.vercel.app';
 
@@ -74,6 +91,12 @@ class VercelService
                             'updated_at' => $p['updatedAt'] ?? null,
                         ];
                     }, $projects);
+
+                    if (!app()->runningUnitTests() && !empty($mapped)) {
+                        Cache::store('file')->put($cacheKey, $mapped, now()->addMinutes(2));
+                    }
+
+                    return $mapped;
                 }
             } catch (\Exception $e) {
                 Log::warning('Vercel API fetch projects error: ' . $e->getMessage());

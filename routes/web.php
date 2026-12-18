@@ -619,6 +619,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/landing-pages/generate-ai', [LandingPageController::class, 'generateAi'])->name('landing-pages.generate_ai');
     Route::get('/landing-pages/import', [LandingPageController::class, 'import'])->name('landing-pages.import');
     Route::post('/landing-pages/import', [LandingPageController::class, 'storeImport'])->name('landing-pages.store_import');
+    Route::get('/landing-pages/vercel-token', function () {
+        return redirect()->route('landing-pages.import');
+    });
     Route::post('/landing-pages/vercel-token', [LandingPageController::class, 'saveVercelToken'])->name('landing-pages.vercel_token');
     Route::post('/landing-pages/{landingPage}/meta-config', [LandingPageController::class, 'updateMetaConfig'])->name('landing-pages.update_meta_config');
     Route::resource('landing-pages', LandingPageController::class);
