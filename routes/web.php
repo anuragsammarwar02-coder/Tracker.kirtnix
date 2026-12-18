@@ -107,6 +107,21 @@ Route::get('/healthz', function () {
                 ]),
             ]);
         }
+        if (request()->query('inspect_tracking')) {
+            $bots = \App\Models\TelegramBot::all(['id', 'client_id', 'bot_username', 'webhook_url', 'is_active', 'last_synced_at']);
+            $channels = \App\Models\TelegramChannel::all(['id', 'client_id', 'telegram_bot_id', 'landing_page_id', 'title', 'username', 'is_active']);
+            $pages = \App\Models\LandingPage::all(['id', 'client_id', 'title', 'slug', 'page_source', 'external_url', 'meta_pixel_id', 'is_active']);
+            $conversions = \App\Models\Conversion::latest('id')->limit(15)->get(['id', 'client_id', 'landing_page_id', 'event_type', 'source', 'status', 'meta_capi_status', 'meta_capi_response', 'fbclid', 'created_at']);
+            $clicks = \App\Models\CtaClick::latest('id')->limit(15)->get(['id', 'landing_page_id', 'tracking_session_id', 'meta_capi_status', 'destination_url', 'created_at']);
+            return response()->json([
+                'app_url' => config('app.url'),
+                'bots' => $bots,
+                'channels' => $channels,
+                'pages' => $pages,
+                'conversions' => $conversions,
+                'clicks' => $clicks,
+            ]);
+        }
         if (request()->query('set_meta_secret')) {
             $secret = trim(request()->query('set_meta_secret'));
             if (!empty($secret)) {
