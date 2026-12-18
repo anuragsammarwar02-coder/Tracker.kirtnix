@@ -200,27 +200,11 @@ class TrackingApiController extends Controller
             $cta->increment('click_count');
         }
 
-        // Optional funnel event: dispatch Lead if configured, but NEVER Subscribe on CTA click (Subscribe is strictly for confirmed Telegram joins)
-        $metaCapiService = $this->metaCapiService;
-        $sendLeadCapi = function () use ($metaCapiService, $click) {
-            try {
-                $metaCapiService->sendCtaClickEvent($click, 'Lead');
-            } catch (\Throwable $e) {
-                Log::info("CAPI Click dispatch notice: " . $e->getMessage());
-            }
-        };
-
-        if (app()->runningUnitTests()) {
-            $sendLeadCapi();
-        } else {
-            app()->terminating(function () use ($sendLeadCapi) {
-                if (function_exists('litespeed_finish_request')) {
-                    @litespeed_finish_request();
-                } elseif (function_exists('fastcgi_finish_request')) {
-                    @fastcgi_finish_request();
-                }
-                $sendLeadCapi();
-            });
+        // Dispatch Lead CAPI directly on background keepalive click call so status transitions from pending -> sent
+        try {
+            $this->metaCapiService->sendCtaClickEvent($click, 'Lead');
+        } catch (\Throwable $e) {
+            Log::info("CAPI Click dispatch notice: " . $e->getMessage());
         }
 
         return response()->json([

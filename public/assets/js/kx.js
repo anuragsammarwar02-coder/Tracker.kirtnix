@@ -349,7 +349,8 @@
 
     var payloadStr = JSON.stringify(clickPayload);
 
-    // Guaranteed click delivery via modern fetch keepalive + sendBeacon fallback
+    // Guaranteed single click delivery via fetch keepalive with sendBeacon fallback only
+    var clickSent = false;
     if (window.fetch) {
       try {
         fetch(baseUrl + '/api/track/click', {
@@ -357,11 +358,19 @@
           headers: { 'Content-Type': 'application/json' },
           body: payloadStr,
           keepalive: true
-        }).catch(function() {});
+        }).catch(function() {
+          if (navigator.sendBeacon) {
+            try {
+              var fbBlob = new Blob([payloadStr], { type: 'application/json' });
+              navigator.sendBeacon(baseUrl + '/api/track/click', fbBlob);
+            } catch(e) {}
+          }
+        });
+        clickSent = true;
       } catch(fetchErr) {}
     }
 
-    if (navigator.sendBeacon) {
+    if (!clickSent && navigator.sendBeacon) {
       try {
         var blob = new Blob([payloadStr], { type: 'application/json' });
         navigator.sendBeacon(baseUrl + '/api/track/click', blob);
