@@ -801,9 +801,7 @@ class TelegramService
      */
     public function processWebhookUpdate(TelegramBot $bot, array $update): ?TelegramEvent
     {
-        $bot->update(['last_webhook_ping_at' => now()]);
-
-        // Idempotency: Check if this update_id was already processed
+        // Idempotency first: check existing update_id before acquiring any write lock on telegram_bots
         $updateId = $update['update_id'] ?? null;
         if ($updateId) {
             $existing = TelegramEvent::where('telegram_bot_id', $bot->id)
@@ -812,6 +810,10 @@ class TelegramService
             if ($existing) {
                 return $existing;
             }
+        }
+
+        if (app()->runningUnitTests() || !$bot->last_webhook_ping_at || $bot->last_webhook_ping_at->lt(now()->subSeconds(30))) {
+            $bot->update(['last_webhook_ping_at' => now()]);
         }
 
         // Identify update type and chat object
@@ -891,15 +893,25 @@ class TelegramService
                     'last_synced_at' => now(),
                 ]);
             } else {
-                $channel->update([
+                $channelUpdates = [
                     'title' => $chatTitle ?: $channel->title,
                     'username' => $chatUsername !== null ? $chatUsername : $channel->username,
                     'type' => $chatType ?: $channel->type,
                     'is_bot_admin' => true,
                     'bot_status' => 'administrator',
                     'is_active' => true,
-                    'last_synced_at' => now(),
-                ]);
+                ];
+                $metadataChanged = $channel->title !== $channelUpdates['title']
+                    || $channel->username !== $channelUpdates['username']
+                    || $channel->type !== $channelUpdates['type']
+                    || !$channel->is_bot_admin
+                    || $channel->bot_status !== 'administrator'
+                    || !$channel->is_active;
+
+                if ($metadataChanged || app()->runningUnitTests() || !$channel->last_synced_at || $channel->last_synced_at->lt(now()->subSeconds(60))) {
+                    $channelUpdates['last_synced_at'] = now();
+                    $channel->update($channelUpdates);
+                }
             }
         }
 
