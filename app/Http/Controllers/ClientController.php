@@ -8,6 +8,7 @@ use App\Models\CampaignInsight;
 use App\Models\Client;
 use App\Models\MetaConnection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -253,17 +254,33 @@ class ClientController extends Controller
         $client->load([
             'adAccount.metaBusiness',
             'adAccount.campaigns.insights',
-            'landingPages.ctas',
+            'landingPages' => fn($q) => $q->withCount(['views', 'clicks'])->with('ctas'),
             'campaigns',
             'telegramBots',
             'reports',
         ]);
 
-        $viewsCount = $client->views()->count();
-        $clicksCount = $client->clicks()->count();
-        $joinsCount = $client->telegramEvents()->whereIn('event_type', ['join', 'join_request'])->count();
-        $leavesCount = $client->telegramEvents()->where('event_type', 'leave')->count();
+        $fetchClientCounts = function () use ($client) {
+            return [
+                'viewsCount' => $client->views()->count(),
+                'uniqueViewsCount' => $client->views()->where('is_unique', true)->count(),
+                'clicksCount' => $client->clicks()->count(),
+                'joinsCount' => $client->telegramEvents()->whereIn('event_type', ['join', 'join_request'])->count(),
+                'leavesCount' => $client->telegramEvents()->where('event_type', 'leave')->count(),
+            ];
+        };
+
+        $counts = app()->runningUnitTests()
+            ? $fetchClientCounts()
+            : Cache::store('file')->remember("client_show_counts:{$client->id}", 30, $fetchClientCounts);
+
+        $viewsCount = $counts['viewsCount'];
+        $uniqueViewsCount = $counts['uniqueViewsCount'];
+        $clicksCount = $counts['clicksCount'];
+        $joinsCount = $counts['joinsCount'];
+        $leavesCount = $counts['leavesCount'];
         $recentTelegramEvents = $client->telegramEvents()->latest('event_time')->take(50)->get();
+        $recentClicks = $client->clicks()->latest('clicked_at')->take(50)->get();
 
         // Scoped Meta Ads Account Details and Real Data Metrics
         $assignedAdAccount = $client->adAccount;
@@ -305,10 +322,12 @@ class ClientController extends Controller
         return view('clients.show', compact(
             'client',
             'viewsCount',
+            'uniqueViewsCount',
             'clicksCount',
             'joinsCount',
             'leavesCount',
             'recentTelegramEvents',
+            'recentClicks',
             'ctr',
             'joinRate',
             'costPerJoin',

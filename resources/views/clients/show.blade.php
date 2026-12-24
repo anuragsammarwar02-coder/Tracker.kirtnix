@@ -87,7 +87,7 @@
       <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px;">
         <div style="font-size: 10px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Unique visitors</div>
         <div style="font-size: 17px; font-weight: 800; color: var(--text-main); margin-top: 3px;">
-          {{ number_format($client->views()->where('is_unique', true)->count() ?: $viewsCount) }}
+          {{ number_format(($uniqueViewsCount ?? 0) ?: $viewsCount) }}
         </div>
       </div>
       <div style="background: var(--bg-subtle); padding: 10px 14px; border-radius: 8px;">
@@ -429,8 +429,8 @@
                 </a>
               </td>
               <td>
-                <div>{{ number_format($lp->views()->count()) }} views</div>
-                <div style="font-size: 11px; color: #B45309;">{{ number_format($lp->clicks()->count()) }} clicks</div>
+                <div>{{ number_format($lp->views_count ?? $lp->views()->count()) }} views</div>
+                <div style="font-size: 11px; color: #B45309;">{{ number_format($lp->clicks_count ?? $lp->clicks()->count()) }} clicks</div>
               </td>
               <td><span class="pill pill-green">Live</span></td>
               <td style="text-align: right;">
@@ -463,9 +463,9 @@
             </tr>
           </thead>
           <tbody>
-            @forelse($client->clicks as $clk)
+            @forelse($recentClicks ?? $client->clicks()->latest('clicked_at')->take(50)->get() as $clk)
             <tr>
-              <td>{{ $clk->clicked_at->format('M d, H:i:s') }}</td>
+              <td>{{ $clk->clicked_at?->format('M d, H:i:s') ?? '-' }}</td>
               <td><code>{{ $clk->tracking_token }}</code></td>
               <td style="font-family: 'JetBrains Mono', monospace; font-size: 11px;">{{ substr($clk->visitor_id, 0, 14) }}...</td>
               <td><span class="pill pill-green">Delivered</span></td>
