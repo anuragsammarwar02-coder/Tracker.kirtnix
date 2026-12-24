@@ -12,6 +12,7 @@ use App\Models\LandingPageView;
 use App\Models\TelegramEvent;
 use App\Services\AnalyticsService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
@@ -33,10 +34,32 @@ class DashboardController extends Controller
             'end_date' => $request->query('end_date'),
         ];
 
-        $metrics = $this->analyticsService->getMetricsSummary($filters);
-        $timeSeries = $this->analyticsService->getTimeSeriesData($filters);
-        $deviceData = $this->analyticsService->getDeviceBreakdown($filters);
-        $utmData = $this->analyticsService->getUtmBreakdown($filters);
+        $refresh = $request->boolean('refresh');
+        $cacheSuffix = md5(json_encode($filters));
+
+        $analyticsBundle = $this->rememberDashboardData(
+            "dashboard:analytics:{$cacheSuffix}",
+            60,
+            $refresh,
+            function () use ($filters, $clientId) {
+                $metrics = $this->analyticsService->getMetricsSummary($filters);
+                $timeSeries = $this->analyticsService->getTimeSeriesData($filters);
+                $deviceData = $this->analyticsService->getDeviceBreakdown($filters);
+                $utmData = $this->analyticsService->getUtmBreakdown($filters);
+
+                $joinRequests = (int) Conversion::when($clientId, fn($q) => $q->where('client_id', $clientId))
+                    ->where('event_type', 'join_request')
+                    ->whereBetween('event_time', [$metrics['date_range']['start'], $metrics['date_range']['end']])
+                    ->count();
+
+                return compact('metrics', 'timeSeries', 'deviceData', 'utmData', 'joinRequests');
+            }
+        );
+
+        $metrics = $analyticsBundle['metrics'];
+        $timeSeries = $analyticsBundle['timeSeries'];
+        $deviceData = $analyticsBundle['deviceData'];
+        $utmData = $analyticsBundle['utmData'];
 
         // Core Counts
         $totalClients = Client::count();
@@ -90,10 +113,7 @@ class DashboardController extends Controller
         $totalJoins = $metrics['joins'];
         $totalExits = $metrics['leaves'];
 
-        $joinRequests = (int) Conversion::when($clientId, fn($q) => $q->where('client_id', $clientId))
-            ->where('event_type', 'join_request')
-            ->whereBetween('event_time', [$metrics['date_range']['start'], $metrics['date_range']['end']])
-            ->count();
+        $joinRequests = $analyticsBundle['joinRequests'];
 
         $costPerJoin = $totalJoins > 0 ? round($totalSpend / $totalJoins, 2) : 0.00;
         $conversionRate = $totalViews > 0 ? round(($totalJoins / $totalViews) * 100, 1) : 0.0;
@@ -113,32 +133,47 @@ class DashboardController extends Controller
 
         $clientIds = $clients->pluck('id')->all();
 
-        // High-Speed Aggregated Counts (4 single indexed grouped queries across clients)
-        $viewsByClient = LandingPageView::whereIn('client_id', $clientIds)
-            ->selectRaw('client_id, count(*) as total')
-            ->groupBy('client_id')
-            ->pluck('total', 'client_id')
-            ->toArray();
+        $clientIdKey = $clientId ?: 'all';
+        $clientCounts = $this->rememberDashboardData(
+            "dashboard:client_counts:{$clientIdKey}",
+            60,
+            $refresh,
+            function () use ($clientIds) {
+                // High-Speed Aggregated Counts (4 single indexed grouped queries across clients)
+                $viewsByClient = LandingPageView::whereIn('client_id', $clientIds)
+                    ->selectRaw('client_id, count(*) as total')
+                    ->groupBy('client_id')
+                    ->pluck('total', 'client_id')
+                    ->toArray();
 
-        $clicksByClient = CtaClick::whereIn('client_id', $clientIds)
-            ->selectRaw('client_id, count(*) as total')
-            ->groupBy('client_id')
-            ->pluck('total', 'client_id')
-            ->toArray();
+                $clicksByClient = CtaClick::whereIn('client_id', $clientIds)
+                    ->selectRaw('client_id, count(*) as total')
+                    ->groupBy('client_id')
+                    ->pluck('total', 'client_id')
+                    ->toArray();
 
-        $verifiedByClient = Conversion::where('status', 'verified')
-            ->whereIn('client_id', $clientIds)
-            ->selectRaw('client_id, count(*) as total')
-            ->groupBy('client_id')
-            ->pluck('total', 'client_id')
-            ->toArray();
+                $verifiedByClient = Conversion::where('status', 'verified')
+                    ->whereIn('client_id', $clientIds)
+                    ->selectRaw('client_id, count(*) as total')
+                    ->groupBy('client_id')
+                    ->pluck('total', 'client_id')
+                    ->toArray();
 
-        $joinsByClient = TelegramEvent::where('event_type', 'join')
-            ->whereIn('client_id', $clientIds)
-            ->selectRaw('client_id, count(*) as total')
-            ->groupBy('client_id')
-            ->pluck('total', 'client_id')
-            ->toArray();
+                $joinsByClient = TelegramEvent::where('event_type', 'join')
+                    ->whereIn('client_id', $clientIds)
+                    ->selectRaw('client_id, count(*) as total')
+                    ->groupBy('client_id')
+                    ->pluck('total', 'client_id')
+                    ->toArray();
+
+                return compact('viewsByClient', 'clicksByClient', 'verifiedByClient', 'joinsByClient');
+            }
+        );
+
+        $viewsByClient = $clientCounts['viewsByClient'];
+        $clicksByClient = $clientCounts['clicksByClient'];
+        $verifiedByClient = $clientCounts['verifiedByClient'];
+        $joinsByClient = $clientCounts['joinsByClient'];
 
         // Pre-fetch active campaigns to avoid N+1 queries in map
         $allActiveCampaigns = Campaign::whereNotIn('status', ['archived', 'ARCHIVED', 'Archived', 'deleted', 'DELETED'])->get();
@@ -240,5 +275,22 @@ class DashboardController extends Controller
             'selectedClient' => $selectedClient,
             'filters' => $filters,
         ]);
+    }
+
+    /**
+     * Cache heavy dashboard aggregations in file cache outside unit tests.
+     */
+    protected function rememberDashboardData(string $key, int $ttlSeconds, bool $refresh, \Closure $callback): mixed
+    {
+        if (app()->runningUnitTests()) {
+            return $callback();
+        }
+
+        $store = Cache::store('file');
+        if ($refresh) {
+            $store->forget($key);
+        }
+
+        return $store->remember($key, $ttlSeconds, $callback);
     }
 }

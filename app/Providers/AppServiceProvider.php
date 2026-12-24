@@ -60,7 +60,8 @@ class AppServiceProvider extends ServiceProvider
                         $pdo->setAttribute(\PDO::ATTR_TIMEOUT, 5);
                         $pdo->exec("PRAGMA busy_timeout = 5000;");
                         $pdo->exec("PRAGMA synchronous = NORMAL;");
-                        $pdo->exec("PRAGMA cache_size = -64000;");
+                        $cacheSizeKb = (int) env('SQLITE_CACHE_SIZE', -8000);
+                        $pdo->exec("PRAGMA cache_size = {$cacheSizeKb};");
                         $pdo->exec("PRAGMA temp_store = MEMORY;");
                         if ($pdo->query("PRAGMA journal_mode;")->fetchColumn() !== 'wal') {
                             $pdo->exec("PRAGMA journal_mode = WAL;");
