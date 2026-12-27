@@ -298,14 +298,20 @@ class TelegramService
         }
 
         // 2. Discover any additional channels from recent raw payloads in TelegramEvent
-        $recentPayloads = TelegramEvent::where(function ($q) use ($bot) {
-                $q->where('telegram_bot_id', $bot->id)
-                  ->orWhereNull('telegram_bot_id');
-            })
+        // Split bot_id and NULL queries so SQLite uses (telegram_bot_id, id) index instead of backward scanning the entire table when a new bot has 0 events.
+        $botPayloads = TelegramEvent::where('telegram_bot_id', $bot->id)
             ->whereNotNull('raw_payload')
             ->latest('id')
             ->limit(100)
             ->pluck('raw_payload');
+
+        $orphanPayloads = TelegramEvent::whereNull('telegram_bot_id')
+            ->whereNotNull('raw_payload')
+            ->latest('id')
+            ->limit(50)
+            ->pluck('raw_payload');
+
+        $recentPayloads = $botPayloads->merge($orphanPayloads);
 
         foreach ($recentPayloads as $payload) {
             if (!is_array($payload)) continue;

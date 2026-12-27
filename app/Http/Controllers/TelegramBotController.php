@@ -22,7 +22,7 @@ class TelegramBotController extends Controller
     public function index(Request $request): View
     {
         $bots = TelegramBot::with(['client', 'channels'])
-            ->withCount(['events', 'channels'])
+            ->withCount(['channels'])
             ->orderBy('id', 'asc')
             ->get();
 
